@@ -61,7 +61,7 @@ static int settings_load(void){
         ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() && st.st_nlink==1 &&
             (st.st_mode&07777)==0600 && st.st_size==sizeof s && read(fd,&s,sizeof s)==sizeof s &&
             SHA256((unsigned char*)&s,offsetof(struct settings,sha),sha) && !memcmp(sha,s.sha,32) &&
-            !memcmp(s.magic,"MAJELS1",8) && s.engine<=1+ENGINE_PARAKEET && stt_threads_ok(s.threads) &&
+            !memcmp(s.magic,"MAJELS1",8) && s.engine<=1+ENGINE_TINY && stt_threads_ok(s.threads) &&
             s.flags<64 && (s.flags>>FLAG_ROUTE&3)<3 && (s.flags>>FLAG_AI&3)<3 && s.word<=1 && (!s.word || lab_wake_word_set(s.features,sizeof s.features));
         close(fd);
     }

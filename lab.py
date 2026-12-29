@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(1,str(ROOT/'host'))
 import usb_link
+from signing import package
 
 KEY=ROOT/'backups/hero2lte-iZcfSWAS/lab.key'
 LIMIT=1024*1024
@@ -57,6 +58,11 @@ def connect(timeout):
                         raise RuntimeError('USB-Gerät hat gewechselt.')
                     fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
                     tty.setraw(fd)
+                    # End a live picture whose viewer was killed, and drop what it left.
+                    usb_link.transmit(fd,b'.')
+                    end=time.monotonic()+5
+                    quiet=.1
+                    while time.monotonic()<end and select.select([fd],[],[],quiet)[0] and os.read(fd,65536):quiet=.5
                     return fd
                 except BaseException:
                     os.close(fd)
@@ -107,10 +113,6 @@ def challenge(fd,network=False,ai=False,profile=False,optional=False,standalone=
         except TimeoutError:
             pass
     raise TimeoutError('Entwicklungsmodus antwortet nicht.')
-
-def package(key,nonce,action,data=b''):
-    header=struct.pack('!cI',action,len(data))
-    return b'!'+header+key.sign(nonce+header+data)+data
 
 PROFILE={'wifi-status':b'W','wifi-setup':b'P','wifi-forget':b'F','wifi-off':b'O','wifi-connect':b'J'}
 
@@ -322,6 +324,9 @@ STT_CHUNK=1000000
 # M11: second local engine, chosen on the Galaxy. Pinned in stt/manifest_parakeet.h.
 STT_FILES_B=((b'B',ROOT/'build/stt/parakeet/majel-parakeet','STT_B_ENGINE'),
              (b'N',ROOT/'build/stt/parakeet/parakeet-tdt-0.6b-v3-Q4_K_M.gguf','STT_B_MODEL'))
+# Third local engine: tinyasr. Pinned in stt/manifest_tinyasr.h.
+STT_FILES_C=((b'C',ROOT/'build/stt/tinyasr/majel-tinyasr','STT_C_ENGINE'),
+             (b'O',ROOT/'build/stt/tinyasr/fr-de.tzf','STT_C_MODEL'))
 
 def stt_manifest(path=ROOT/'stt/manifest.h',names=('STT_ENGINE','STT_MODEL')):
     values=dict(re.findall(r'#define (STT_\w+) "?([0-9a-f]+)L?"?',Path(path).read_text()))
@@ -330,11 +335,14 @@ def stt_manifest(path=ROOT/'stt/manifest.h',names=('STT_ENGINE','STT_MODEL')):
 def stt_manifest_parakeet():
     return stt_manifest(ROOT/'stt/manifest_parakeet.h',('STT_B_ENGINE','STT_B_MODEL'))
 
+def stt_manifest_tinyasr():
+    return stt_manifest(ROOT/'stt/manifest_tinyasr.h',('STT_C_ENGINE','STT_C_MODEL'))
+
 def stt_chunk(fd,kind,offset,chunk,key=None):
     _,nonce=challenge(fd)
     usb_link.transmit(fd,package(key or signing_key(),nonce,b'U',kind+offset.to_bytes(4,'big')+chunk))
     for line in receive(fd,time.monotonic()+90):
-        if re.fullmatch(rb'LAB STT (PART [0-9]+|STORED [EMBN] [A-Z]+|ERROR [A-Z]+ [0-9]+)',line):
+        if re.fullmatch(rb'LAB STT (PART [0-9]+|STORED [EMBNCO] [A-Z]+|ERROR [A-Z]+ [0-9]+)',line):
             return line.decode().split()[2:]
         if line in (b'LAB ERROR',b'LAB DENIED',b'LAB BUSY',b'LAB SIZE'):raise RuntimeError(line.decode())
 
@@ -506,14 +514,17 @@ def request(fd,mode,data=b'',key=None):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode',choices=['run','stop','status','recovery','scan','https','ai','storage','init-storage',
-                                        'stt-install','stt-install-parakeet','stt-status','stt-load',
-                                        'stt-threads','stt-compare','stt-lead','camera-scan','camera-end','camera-log','screenshot','screen-on','screen-off','screen-status',*PROFILE,*ASSISTANT])
+                                        'stt-install','stt-install-parakeet','stt-install-tinyasr','stt-status','stt-load',
+                                        'stt-threads','stt-compare','stt-lead','camera-scan','camera-end','camera-log','screenshot','live','screen-on','screen-off','screen-status',*PROFILE,*ASSISTANT])
     parser.add_argument('file',nargs='?',default=ROOT/'apps/demo.c',help='Programm für run, 2, 4 oder 6 für stt-threads')
     parser.add_argument('--wait',type=int,default=5)
     parser.add_argument('--replace-key',action='store_true',help='Neuen API-Key verdeckt eingeben und bei Erfolg im Schlüsselbund ersetzen.')
     args=parser.parse_args()
     if args.replace_key and args.mode!='ai':parser.error('--replace-key nur mit ai')
     if args.mode=='stt-threads' and str(args.file) not in map(str,STT_THREADS):parser.error('stt-threads benötigt 2, 4 oder 6')
+    if args.mode=='live':
+        import live
+        return live.show(lambda:usb_link.Port(connect(1)),signing_key())
     data=build(args.file) if args.mode=='run' else b''
     import wifi_join
     credentials=None
@@ -565,12 +576,16 @@ def main():
                 state=profile(fd,args.mode,data)
                 print('WIFI',state)
                 if state=='LOCKED':print('Altes Profil: PIN ein letztes Mal am Galaxy eingeben und OK antippen.')
-            elif args.mode in ('stt-install','stt-install-parakeet'):
+            elif args.mode in ('stt-install','stt-install-parakeet','stt-install-tinyasr'):
                 def show(name,done,total):print(f'\r{name} {done*100//total:3d} %',end='',flush=True)
                 parakeet=args.mode=='stt-install-parakeet'
-                state=stt_install(fd,files=STT_FILES_B,manifest=stt_manifest_parakeet(),progress=show) if parakeet else stt_install(fd,progress=show)
+                tiny=args.mode=='stt-install-tinyasr'
+                if parakeet:state=stt_install(fd,files=STT_FILES_B,manifest=stt_manifest_parakeet(),progress=show)
+                elif tiny:state=stt_install(fd,files=STT_FILES_C,manifest=stt_manifest_tinyasr(),progress=show)
+                else:state=stt_install(fd,progress=show)
                 print('\nSTT',state)
                 if parakeet:print('Ab dem nächsten Start vorausgewählt, sofort unter SETTINGS / ENGINE. Whisper Base bleibt installiert.')
+                if tiny:print('Unter SETTINGS / SPEECH / ENGINE wählbar. Die Auswahl ändert sich nicht von selbst.')
             elif args.mode in ('stt-status','stt-load'):
                 print('STT',stt_status(fd,args.mode=='stt-load'))
             elif args.mode=='stt-threads':

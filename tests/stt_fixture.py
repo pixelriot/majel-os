@@ -10,10 +10,10 @@ from pathlib import Path
 
 args=sys.argv
 # M11: Parakeet runs from its own directory with its own model.
-which='-b' if args[1]=='run-stt-b/model' else ''
+which={'run-stt-b/model':'-b','run-stt-c/model':'-c'}.get(args[1],'')
 # M12: only Parakeet may get another number of threads, and only these.
 assert args[1]=='run-stt'+which+'/model' and len(args)==3,args
-assert args[2] in (('2','4','6') if which else ('4',)),args
+assert args[2] in (('2','4','6') if which=='-b' else ('4',)),args
 assert not {k for k in os.environ if k not in ('LC_CTYPE',)},dict(os.environ)
 assert sorted(int(f) for f in os.listdir('/proc/self/fd'))[:3]==[0,1,2]
 assert len(os.listdir('/proc/self/fd'))<=4      # 0,1,2 and the listing itself
@@ -22,7 +22,7 @@ assert hashlib.sha256(model).hexdigest()==Path('expected-model'+which).read_text
 data=sys.stdin.buffer.read()
 assert data[:4]==b'RIFF' and 46<=len(data)<=320044,len(data)
 with open('locals','ab') as out:out.write(b'+')
-with open('engines','a') as out:out.write('B' if which else 'W')
+with open('engines','a') as out:out.write({'-b':'B','-c':'C'}.get(which,'W'))
 with open('threads','a') as out:out.write(args[2])
 mode=Path('stt-mode').read_text().strip() if Path('stt-mode').exists() else 'ok'
 said=Path('stt-say').read_text() if Path('stt-say').exists() else 'Grüße aus Köln'

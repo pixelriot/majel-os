@@ -57,6 +57,8 @@ LAB_237_PADDED = 'cd3bedb649c4696e6a3d081ed8f63d6e4a6bec132782301fda812f45516a00
 LAB_238_PADDED = 'd92f8423ae0ea2ea56590f90b5290caf1b5e87d201ae284bb2df1ce14a0e0c5e'
 LAB = '927b1e5232dd24effbb5e5f149a25de6546e7b603d955297c28fec5f3ac610d6'
 LAB_APP = '0256fc39004d717e564be577cd72ace83d48285e9db853363b0716a6aeb6d3f7'
+LAB_M22 = 'd4b7629a7eeece9805a918530078ed53b3fb7ec96287a4e39bccf99e2dae2a91'
+LAB_M21 = '1c13c692ad1308311df4122d52cb55df0a9bc16903bb5055bd01b0d2b592e204'
 LAB_M20 = '23fb2af42baa44abb8453f7f3983b8bb4b0b1cf947fc116e8f487c685fc328eb'
 LAB_M19 = '250ad16c85428d45f1e9113dd08ed5aa06d33a32bf148e6d913a95a27eb62e0c'
 LAB_KEY_ID = 'ec3c8fae920a7e160ddfb6c75aa5664ab48c3da3b39d817605fdc82033c7f56c'
@@ -118,8 +120,12 @@ def write_boot(data,expected):
             shell('rm -f '+path)
     print('BOOT nach dem Schreiben geprüft.',flush=True)
 
-def lab_image(app=False, *, m19=False, m20=False):
-    if m20:
+def lab_image(app=False, *, m19=False, m20=False, m21=False, m22=False):
+    if m22:
+        name,expected='hero2lte-lab-m22.img',LAB_M22
+    elif m21:
+        name,expected='hero2lte-lab-m21.img',LAB_M21
+    elif m20:
         name,expected='hero2lte-lab-m20.img',LAB_M20
     elif m19:
         name,expected='hero2lte-lab-m19.img',LAB_M19
@@ -135,12 +141,21 @@ def main(mode):
     original=(BACKUP/'BOOT.img').read_bytes()
     require(len(original)==SIZE and digest(original)==BOOT and
             digest((BACKUP/'RECOVERY.img').read_bytes())==RECOVERY,'Sicherung ungültig')
-    if mode in ('check-m19','check-m20'):
+    if mode in ('check-m19','check-m20','check-m21','check-m22'):
         lab_image()
         lab_image(True)
         lab_image(m19=True)
-        if mode=='check-m20':
+        if mode!='check-m19':
             lab_image(m20=True)
+            if mode=='check-m22':
+                lab_image(m21=True)
+                lab_image(m22=True)
+                print('Sicherungen, M22 und Rückwege zu M21, M20, M19, M18 und 2.39 lokal geprüft. Kein Gerätezugriff.')
+                return
+            if mode=='check-m21':
+                lab_image(m21=True)
+                print('Sicherungen, M21 und Rückwege zu M20, M19, M18 und 2.39 lokal geprüft. Kein Gerätezugriff.')
+                return
             print('Sicherungen, M20 und Rückwege zu M19, M18 und 2.39 lokal geprüft. Kein Gerätezugriff.')
             return
         print('Sicherungen, M19 und Rückwege zu M18 und 2.39 lokal geprüft. Kein Gerätezugriff.')
@@ -156,16 +171,20 @@ def main(mode):
             write_boot(original,current)
         print('Original-BOOT bestätigt. Recovery bleibt geöffnet.')
         return
-    if mode in ('install-lab','install-lab-app','install-m19','install-m20'):
+    if mode in ('install-lab','install-lab-app','install-m19','install-m20','install-m21','install-m22'):
         import lab
         stable=lab_image()
         trial=mode!='install-lab'
         if trial:
             m18=lab_image(True)
             data=m18
-            if mode in ('install-m19','install-m20'):
+            if mode in ('install-m19','install-m20','install-m21','install-m22'):
                 m19=lab_image(m19=True)
-                data=lab_image(m20=True) if mode=='install-m20' else m19
+                data=m19 if mode=='install-m19' else lab_image(m20=True)
+                if mode in ('install-m21','install-m22'):
+                    m20,data=data,lab_image(m21=True)
+                if mode=='install-m22':
+                    m21,data=data,lab_image(m22=True)
         else:
             data=stable
         require(digest(lab.signing_key().public_key().public_bytes_raw())==LAB_KEY_ID,'Falscher Lab-Schlüssel')
@@ -174,8 +193,16 @@ def main(mode):
             known=(digest(stable),digest(m18),digest(data))
         elif current not in known and (ROOT/'build/hero2lte-lab-app.img').exists():
             known+=(digest(lab_image(True)),)
-        if mode=='install-m20':
+        if mode=='install-m22':
+            known=(digest(m21),digest(data))
+        elif mode=='install-m21':
+            known=(digest(m20),digest(data))
+            if current not in known and (ROOT/'build/hero2lte-lab-m22.img').exists():
+                known+=(digest(lab_image(m22=True)),)
+        elif mode=='install-m20':
             known=(digest(m19),digest(data))
+            if current not in known and (ROOT/'build/hero2lte-lab-m21.img').exists():
+                known+=(digest(lab_image(m21=True)),)
         elif current not in known and (ROOT/'build/hero2lte-lab-m19.img').exists():
             known+=(digest(lab_image(m19=True)),)
         if mode=='install-m19' and current not in known and (ROOT/'build/hero2lte-lab-m20.img').exists():
@@ -275,7 +302,7 @@ def main(mode):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode',choices=['check','check-m20','install-m20','check-m19','install-m19','check-lab-app','install-lab','install-lab-app','test','usb','dev','ai','wifi','scan','join','link','screen','touch','internet','https','restore'])
+    parser.add_argument('mode',choices=['check','check-m22','install-m22','check-m21','install-m21','check-m20','install-m20','check-m19','install-m19','check-lab-app','install-lab','install-lab-app','test','usb','dev','ai','wifi','scan','join','link','screen','touch','internet','https','restore'])
     try:
         main(parser.parse_args().mode)
     except (RuntimeError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:

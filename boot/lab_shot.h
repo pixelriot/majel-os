@@ -15,8 +15,9 @@ static void shot_drop(void){
     shot_copy=NULL;
 }
 static int shot_send(const char *s,int n,long limit){
+    if(usb<0)return 0;
     while(n>0){
-        ssize_t sent=usb<0?-1:write(usb,s,n);
+        ssize_t sent=write(usb,s,n);
         if(sent>0){s+=sent;n-=sent;continue;}
         if(sent<0 && errno!=EAGAIN && errno!=EINTR)return 0;
         if(now()>=limit)return 0;
@@ -25,10 +26,12 @@ static int shot_send(const char *s,int n,long limit){
     }
     return 1;
 }
+static void live_whole(void);
 static void shot_rows(int row){
     char line[11+32*12+2];
     long limit=now()+1000;
     int sent=0;
+    live_whole();
     while(row<SHOT_H && sent<SHOT_PART){
         const unsigned *p=shot_copy+(size_t)row*SHOT_W;
         int n=0,same=0;

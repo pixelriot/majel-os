@@ -224,3 +224,51 @@ if (s['ROOT']/'build/hero2lte-lab-m20.img').exists():
         main('install-m19')
         assert state['writes']==before+2 and state['boot']==s['lab_image'](m19=True)
     print('M20 offline check, invalid hashes, install, repeat, rollback M19 PASS')
+if (s['ROOT']/'build/hero2lte-lab-m21.img').exists():
+    with patch.object(lab,'signing_key',return_value=key):
+        before=state['writes']
+        with patch.dict(g,{'adb':Mock(side_effect=AssertionError('unexpected ADB'))}):
+            main('check-m21')
+        for invalid in (bytes(s['SIZE']),original,s['lab_image'](),s['lab_image'](True),s['lab_image'](m19=True)):
+            state['boot']=invalid
+            try:main('install-m21')
+            except RuntimeError as err:assert str(err)=='Unbekannter BOOT-Inhalt'
+            else:raise AssertionError()
+        state['boot']=s['lab_image'](m20=True)
+        for k in ('LAB','LAB_APP','LAB_M19','LAB_M20','LAB_M21','LAB_KEY_ID'):
+            with patch.dict(g,{k:'invalid'}):
+                try:main('install-m21')
+                except RuntimeError:pass
+                else:raise AssertionError(k)
+        assert state['writes']==before
+        main('install-m21')
+        main('install-m21')
+        assert state['writes']==before+1 and state['boot']==s['lab_image'](m21=True)
+        main('install-m20')
+        main('install-m20')
+        assert state['writes']==before+2 and state['boot']==s['lab_image'](m20=True)
+    print('M21 offline check, invalid hashes, install, repeat, rollback M20 PASS')
+if (s['ROOT']/'build/hero2lte-lab-m22.img').exists():
+    with patch.object(lab,'signing_key',return_value=key):
+        before=state['writes']
+        with patch.dict(g,{'adb':Mock(side_effect=AssertionError('unexpected ADB'))}):
+            main('check-m22')
+        for invalid in (bytes(s['SIZE']),original,s['lab_image'](),s['lab_image'](True),s['lab_image'](m19=True),s['lab_image'](m20=True)):
+            state['boot']=invalid
+            try:main('install-m22')
+            except RuntimeError as err:assert str(err)=='Unbekannter BOOT-Inhalt'
+            else:raise AssertionError()
+        state['boot']=s['lab_image'](m21=True)
+        for k in ('LAB','LAB_APP','LAB_M19','LAB_M20','LAB_M21','LAB_M22','LAB_KEY_ID'):
+            with patch.dict(g,{k:'invalid'}):
+                try:main('install-m22')
+                except RuntimeError:pass
+                else:raise AssertionError(k)
+        assert state['writes']==before
+        main('install-m22')
+        main('install-m22')
+        assert state['writes']==before+1 and state['boot']==s['lab_image'](m22=True)
+        main('install-m21')
+        main('install-m21')
+        assert state['writes']==before+2 and state['boot']==s['lab_image'](m21=True)
+    print('M22 offline check, invalid hashes, install, repeat, rollback M21 PASS')

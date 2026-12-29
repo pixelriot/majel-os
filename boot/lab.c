@@ -144,9 +144,9 @@ static void lab_run(int run){panel_line("RUN",run);}
 static void lab_input_mode(int on){panel_line("AUTO",on);}
 static void lab_engine(int engine,int installed,int percent){
     static int prev=-1;
-    int now=engine|installed<<1;
+    int now=(engine&1)|installed<<1|(engine>>1)<<4;
     (void)percent;
-    if(now!=prev)panel_line("ENGINE",now);      // bit 0: Parakeet selected, bit 1: installed
+    if(now!=prev)panel_line("ENGINE",now);      // bit 0: Parakeet selected, 1: installed, 3: tinyasr usable, 4: selected
     prev=now;
 }
 static void lab_online(int value){(void)value;}
@@ -161,10 +161,28 @@ static int lab_screen(int on){
     screen_line("SCREEN",on?"ON":"OFF");return 1;
 }
 // Areas, a gradient and noise: every kind of row for the screenshot.
-static void lab_shot(unsigned *to){
+static void picture_test(unsigned *to){
     for(int y=0;y<2560;y++)for(int x=0;x<1440;x++)
         to[y*1440+x]=y<1000?0x102030:y<1100?(unsigned)(x+y):y<1110?(unsigned)(x*2654435761u>>8):x<700?0xff0000:0x0000ff;
 }
+// A file 'picture' with raw pixels stands for a display that changes.
+static void lab_shot_rows(unsigned *to,int first,int last){
+    int fd=open("picture",O_RDONLY|O_CLOEXEC);
+    size_t row=1440*4;
+    if(fd>=0){
+        if(pread(fd,to,(last-first)*row,first*row)!=(ssize_t)((last-first)*row))_exit(1);
+        close(fd);return;
+    }
+    static unsigned all[1440*2560];
+    picture_test(all);
+    memcpy(to,all+first*1440,(last-first)*row);
+}
+static unsigned lab_shot_color(unsigned value){return value;}
+static void lab_shot(unsigned *to){lab_shot_rows(to,0,2560);}
+struct mirror;
+static struct mirror *mirror_test;
+static void lab_mirror(struct mirror *m){mirror_test=m;}
+static void lab_live(int on){screen_line("LIVE",on?"ON":"OFF");}
 // M13: first picture on or off, loading model, POWER page and closing screen.
 static void lab_boot(int on){panel_line("BOOT",on);}
 static void lab_loading(int percent){
@@ -236,6 +254,9 @@ extern void lab_speech(int local,int model);
 extern void lab_intelligence(int on);
 extern void lab_shell_reset(void),lab_online(int),lab_wifi_meta(int,int),lab_wifi_name(const char *);
 extern void lab_camera_view(const unsigned char *),lab_scan_hint(const char *),lab_scan_found(void),lab_shot(unsigned *);
+struct mirror;
+extern unsigned lab_shot_color(unsigned);
+extern void lab_shot_rows(unsigned *,int,int),lab_mirror(struct mirror *),lab_live(int);
 extern int lab_screen(int);
 // M11: the settings page, a one-shot's own view, the wanted INPUT and the
 // local engine (selected, Parakeet installed, load progress).
@@ -280,8 +301,9 @@ static long now(void){
     return t.tv_sec*1000+t.tv_nsec/1000000;
 }
 #endif
+static int live_reply(const char *s);
 static void reply(const char *s){
-    if(usb>=0)write(usb,s,strlen(s));
+    if(usb>=0 && !live_reply(s))write(usb,s,strlen(s));
 }
 #include "lab_assistant.h"
 #include "lab_storage.h"
@@ -512,7 +534,7 @@ static void run_end(void){
 static void run_start(int kind){
     if(child || locked || stage_until || worker || lab_voice_listening() || lab_wake_on() || lab_wake_busy() || lab_speak_busy())return;
     if(kind==RUN_TEXT && !(speech_local?local_ready():home_state()==HOME_READY)){
-        lab_answer(speech_local?(engine_state()==STT_LOADING?(stt_engine==ENGINE_PARAKEET?stt_b_why():"WHISPER IS LOADING / WAIT"):"LOCAL MODEL NOT READY"):"TRANSCRIPTION NEEDS WIFI AND API KEY");
+        lab_answer(speech_local?(engine_state()==STT_LOADING?engine_why():"LOCAL MODEL NOT READY"):"TRANSCRIPTION NEEDS WIFI AND API KEY");
         return;
     }
     mic_off();
@@ -575,8 +597,8 @@ static void page_event(int event){
         if(page!=PAGE_SPEECH || worker)break;
         context_clear();
         OPENSSL_cleanse(speak_text,sizeof speak_text);
-        if(!engine_select(!stt_engine))lab_note(stt_b_broken?"PARAKEET INCOMPLETE":"PARAKEET NOT INSTALLED");
-        else set_engine=1+stt_engine;
+        if(engine_next()==stt_engine)lab_note(stt_b_broken?"PARAKEET INCOMPLETE":"PARAKEET NOT INSTALLED");
+        else if(engine_select(engine_next()))set_engine=1+stt_engine;
         break;
     case TAP_RUN_DONE:if(run && !worker && !lab_voice_listening() && !lab_wake_busy())run_end();break;
     default:power_event(event);
@@ -716,6 +738,7 @@ bad:
 }
 #include "lab_shot.h"
 static int boot_on;
+#include "lab_live.h"
 #ifdef LAB_APP
 #include "lab_app.h"
 #endif
@@ -755,6 +778,8 @@ static void hello(void){
 static int ingest(unsigned char c){
     if(!need){
         if(c=='?')hello();
+        else if(c=='~')live_seen=now();                  // only keeps up what a signed command began
+        else if(c=='.')live_end("LAB LIVE OFF\n");
         else if(c=='!' && challenge){
             challenge=0;
             memcpy(packet,nonce,32);
@@ -788,7 +813,7 @@ static int ingest(unsigned char c){
             break;
         case 'U':
             // Hundreds of blocking writes would tear an open recording.
-            if(size && (packet[37]=='B' || packet[37]=='N') &&
+            if(size && strchr("BNCO",packet[37]) && packet[37] &&
                (lab_voice_listening() || lab_wake_busy() || lab_speak_busy()))reply("LAB BUSY\n");
             else stt_upload_job(packet+37,size);
             break;
@@ -796,6 +821,7 @@ static int ingest(unsigned char c){
         case 'N':if(locked || lab_voice_listening())reply("LAB BUSY\n");else network_job(packet+37,size,0);break;
         case 'R':reply(launch(packet+37,size)?"LAB START\n":"LAB ERROR\n");break;
         case 'C':camera_job(packet+37,size);break;
+        case 'L':live_job(packet+37,size);break;
         case 'V':shot_job(packet+37,size);break;
         case 'B':screen_job(packet+37,size);break;
 #ifdef LAB_APP
@@ -816,21 +842,24 @@ static int ingest(unsigned char c){
 // a stored choice of a person comes before these defaults.
 static int start_waits,start_due;
 static void start_speech(void){
-    speech_local=stt_state!=STT_MISSING || stt_ram[0] || stt_ram[1] || stt_b_installed || stt_b_broken || stt_unreadable;
+    speech_local=stt_state!=STT_MISSING || stt_ram[0] || stt_ram[1] || stt_b_installed || stt_b_broken ||
+        stt_c_state!=STT_MISSING || stt_unreadable;
     // M10c: INTELLIGENCE starts OFF with a local model, as RULES did before.
     intelligence=set_ai?set_ai==AI_OPENAI:!speech_local;
     if(set_route)speech_local=set_route==ROUTE_LOCAL;
-    start_waits=stt_state==STT_LOADING;
+    start_waits=stt_state==STT_LOADING || stt_c_state==STT_LOADING;
     lab_intelligence(intelligence);
 }
 // The engine chosen before the restart cannot be used, the other one can.
 static int start_whisper_bad(void){return stt_b_installed && stt_engine==ENGINE_WHISPER && !stt_ready();}
-static int start_model_bad(void){return start_whisper_bad() || (!stt_b_installed && (!stt_ready() || stt_b_broken));}
+static int start_model_bad(void){return stt_engine==ENGINE_TINY?!engine_ready():start_whisper_bad() || (!stt_b_installed && (!stt_ready() || stt_b_broken));}
 // Cause and way out. NULL when a usable model was installed meanwhile.
 static const char *start_model(void){
     if(!start_model_bad())return NULL;
+    if(stt_engine==ENGINE_TINY)return "TINYASR COULD NOT BE LOADED. CHOOSE ANOTHER ENGINE IN SETTINGS OR INSTALL IT AGAIN VIA USB.";
     if(start_whisper_bad())return "WHISPER BASE COULD NOT BE LOADED. CHOOSE PARAKEET IN SETTINGS OR INSTALL WHISPER AGAIN VIA USB.";
     if(stt_ready())return "PARAKEET INCOMPLETE OR DAMAGED. WHISPER BASE IS USED. INSTALL PARAKEET AGAIN VIA USB.";
+    if(engine_tiny())return "WHISPER BASE COULD NOT BE LOADED. CHOOSE TINYASR IN SETTINGS OR INSTALL WHISPER AGAIN VIA USB.";
     if(stt_state==STT_STORAGE || stt_unreadable)
         return speech_local?"LOCAL MODEL COULD NOT BE LOADED. RESTART, INSTALL IT AGAIN VIA USB OR CHOOSE OPENAI IN SETTINGS.":
             "LOCAL MODEL COULD NOT BE LOADED. RESTART OR INSTALL IT AGAIN VIA USB.";
@@ -890,16 +919,21 @@ int main(void){
     // M09: verified local model into RAM, M13: next to the keypad as well.
     // The first step finds out whether there is a file at all. 3 MiB are about
     // 15 ms on the Galaxy and cover the small files of the tests at any load.
-    stt_load_begin();
-    stt_load_step(3*STT_MIB);
+    stt_load_begin(&stt_a);
+    stt_load_step(&stt_a,3*STT_MIB);
+    stt_load_begin(&stt_c);
+    stt_load_step(&stt_c,0);
     // M12: an installed Parakeet is preferred. The main loop copies and checks
     // it in short steps next to the PIN dialog, touch and USB; until then and
     // after an error LOCAL waits and nothing is sent instead. Without it
     // Whisper Base stays. Loading never opens the microphone.
     stt_b_drop(STT_MISSING);
     stt_b_scan();
+    // tinyasr only by a choice before the restart, or if nothing else is there.
     // A choice of Whisper Base before the restart counts while it is there.
-    if(stt_b_installed && (set_engine!=1+ENGINE_WHISPER || stt_state==STT_MISSING))engine_select(ENGINE_PARAKEET);
+    if(set_engine==1+ENGINE_TINY && engine_select(ENGINE_TINY)){}
+    else if(stt_b_installed && (set_engine!=1+ENGINE_WHISPER || stt_state==STT_MISSING))engine_select(ENGINE_PARAKEET);
+    else if(stt_state==STT_MISSING)engine_select(ENGINE_TINY);
     lab_input_mode(auto_on);
     auto_stored=auto_on;
     start_speech();
@@ -915,9 +949,8 @@ int main(void){
         if(stage_until && t>=stage_until){stage_until=0;keypad(0);lab_answer("SETUP EXPIRED");}
         int state=child?HOME_NONE:home_state();
         lab_speech(speech_local,engine_state());
-        int whisper=stt_engine==ENGINE_WHISPER;
-        lab_engine(stt_engine,stt_b_installed?1:stt_b_broken?2:0,whisper?stt_a_percent():stt_b_percent());
-        lab_loading(!speech_local || engine_state()!=STT_LOADING?-1:whisper?stt_a_percent():stt_b_percent());
+        lab_engine(stt_engine,(stt_b_installed?1:stt_b_broken?2:0)|engine_tiny()<<2,engine_loaded());
+        lab_loading(!speech_local || engine_state()!=STT_LOADING?-1:engine_loaded());
         lab_online(resident!=0);
         lab_wifi_meta(profile_why && !profile_size,profile_size!=0);
         if(t>=tick || previous!=state){
@@ -1024,8 +1057,7 @@ int main(void){
             if(event==TAP_MODE_OPENAI){speech_local=0;set_route=ROUTE_OPENAI;}
             // M11: INTELLIGENCE is independent and keeps its value.
             else if(engine_ready()){speech_local=1;set_route=ROUTE_LOCAL;}
-            else lab_answer(stt_engine==ENGINE_PARAKEET?stt_b_why():
-                stt_state==STT_LOADING?"WHISPER IS LOADING / WAIT":stt_state==STT_DAMAGED?"LOCAL MODEL DAMAGED / INSTALL AGAIN":"NO LOCAL MODEL / INSTALL VIA USB");
+            else lab_answer(engine_why());
             lab_speech(speech_local,engine_state());
             lab_render();
         }
@@ -1089,10 +1121,11 @@ int main(void){
         // Copy Parakeet in short steps, never while sound is recorded or played
         // or a program runs. USERDATA is released for that time.
         if(child || lab_voice_listening() || lab_wake_busy() || lab_speak_busy())stt_b_pause();
-        else if(stt_state==STT_LOADING)stt_load_step(0);
+        else if(stt_state==STT_LOADING)stt_load_step(&stt_a,0);
+        else if(stt_c_state==STT_LOADING)stt_load_step(&stt_c,0);
         else stt_b_step();
         if(!boot_on)settings_step();
-        if(start_waits && stt_state!=STT_LOADING){
+        if(start_waits && stt_state!=STT_LOADING && stt_c_state!=STT_LOADING){
             start_waits=0;
             start_due=start_model_bad();
         }
@@ -1110,6 +1143,7 @@ int main(void){
         if(event && channel>=0)send(channel,"TAP\n",4,MSG_DONTWAIT|MSG_NOSIGNAL);
         if((challenge || need) && t>expires)reset();
         shot_step();
+        live_step();
         if(usb<0 && t>=retry){usb=lab_serial();retry=t+300;}
         check_wifi();
         if(locked && context_count)context_clear();
@@ -1130,22 +1164,26 @@ int main(void){
         }
         // Wake the loop as soon as the next ALSA period is readable.
         struct pollfd fds[]={{usb,POLLIN,0},{channel,POLLIN,0},{netfd,POLLIN,0},{upload_fd,POLLOUT,0},
-                             {lab_wake_fd(),POLLIN,0}};
-        int wait=(stt_b_state==STT_LOADING || stt_state==STT_LOADING) && !lab_wake_busy()?1:30;
+                             {lab_wake_fd(),POLLIN,0},{-1,POLLIN,0}};
+        // The live picture waits either for its process or for USB.
+        if(live_fd>=0 && live_at<live_n)fds[0].events|=POLLOUT;
+        else fds[5].fd=live_fd;
+        int wait=(stt_b_state==STT_LOADING || stt_state==STT_LOADING || stt_c_state==STT_LOADING) && !lab_wake_busy()?1:30;
 #ifdef LAB_APP
-        struct pollfd all[5+APP_POLL];
+        struct pollfd all[6+APP_POLL];
         memcpy(all,fds,sizeof fds);
-        wait=app_poll(all+5,wait);
-        int ready=poll(all,5+APP_POLL,wait);
+        wait=app_poll(all+6,wait);
+        int ready=poll(all,6+APP_POLL,wait);
         memcpy(fds,all,sizeof fds);
         if(ready<=0)continue;
 #else
-        if(poll(fds,5,wait)<=0)continue;
+        if(poll(fds,6,wait)<=0)continue;
 #endif
         if(upload_fd>=0 && fds[3].revents)upload_pump();
         if(netfd>=0 && fds[2].revents)network_output();
         if(channel>=0 && fds[1].revents)output();
-        if(usb>=0 && fds[0].revents){
+        if(live_fd>=0 && ((fds[0].revents&POLLOUT) || fds[5].revents))live_pump();
+        if(usb>=0 && (fds[0].revents&~POLLOUT)){
             unsigned char buf[8192];
             ssize_t n=read(usb,buf,sizeof buf);
             if(n<=0){close(usb);usb=-1;reset();retry=now()+300;continue;}
@@ -1154,6 +1192,7 @@ int main(void){
         }
     }
 done:
+    live_end(NULL);
     screen_set(1);                       // PID 1 shows what comes next
     camera_end();
     // A change of the last half second, whatever ends the service. After a

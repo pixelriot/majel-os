@@ -48,6 +48,10 @@ echo 'Wi-Fi QR parser PASS'
 python3 tests/lab_service.py --arm
 # M09 local transcription. With TP_STT_REAL=1 also the real engine, model and sandbox.
 if [[ ${TP_STT_REAL:-0} == 1 ]]; then bash tests/stt.sh --real; bash tests/stt_sandbox.sh; else bash tests/stt.sh; fi
+python3 stt/manifest_tinyasr.py --check
+python3 tests/tinyasr.py
+python3 tests/live_view.py
+uv run --no-project --with pyserial==3.5,pygame-ce==2.5.9,numpy,cryptography tests/live_windows.py
 python3 tests/lab_views.py
 python3 tests/api.py
 clang --target=aarch64-linux-gnu -Os -ffreestanding -fno-stack-protector -static -nostdlib -fuse-ld="$lld" tests/umlauts.c -o build/umlauts-test

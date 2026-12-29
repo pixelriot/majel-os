@@ -92,5 +92,19 @@ void lab_app_view(const unsigned char *rgb,int fresh,const int *part){
     if(!rgb){app_drawn=0;if(had)lab_render();return;}
     if(!app_shown())return;
     if(!app_drawn || !part){lab_render();return;}
-    if(!app_blit(part))pan();
+    if(app_blit(part))return;
+    struct surface_slot slot;
+    struct surface_place place;
+    if(app_place(&slot,&place)){pan();return;}
+    pan_shown=!screen_off && sys(29,fb-1,0x4606,var)>=0;
+    if(!mirror)return;
+    // The live picture gets it beside the display. Always all of it: the reader may
+    // join several parts, and what lies between them was perhaps never handed over.
+    struct surface_panel panel={mem,1440,2560,(int)stride,(int)var[8],(int)var[11],(int)var[14],swap_rb};
+    for(int y=0;y<MIRROR_APP_H;y++){
+        const unsigned char *p=app_rgb+y*MIRROR_APP_W*3;
+        for(int x=0;x<MIRROR_APP_W;x++,p+=3)mirror->app[y][x]=surface_word(&panel,(unsigned)p[0]<<16|p[1]<<8|p[2]);
+    }
+    mirror->app_x=place.x;mirror->app_y=place.y;
+    mirror_part(mirror,place.y+part[1]*place.scale,place.y+(part[1]+part[3])*place.scale,place.scale);
 }

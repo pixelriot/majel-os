@@ -1,0 +1,16 @@
+[package]
+name="majel-tinyasr"
+version="1.0.0"
+edition="2024"
+publish=false
+[lib]
+name="majel_tinyasr"
+crate-type=["staticlib"]
+[dependencies]
+tinyasr={path="/upstream"}
+[profile.release]
+opt-level=3
+lto="thin"
+codegen-units=1
+panic="abort"
+strip="debuginfo"

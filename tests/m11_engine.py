@@ -22,15 +22,16 @@ PARTS=('upload','engines','abort','full')
 sha=lambda data:hashlib.sha256(data).hexdigest()
 engine=f'#!{sys.executable} -I\n'+Path('tests/stt_fixture.py').read_text()
 FILES={'E':engine.encode(),'M':random.Random(9).randbytes(1_300_000),
-       'B':(engine+'# Parakeet\n').encode(),'N':random.Random(10).randbytes(3_400_000)}
-NAMES={'E':'STT_ENGINE','M':'STT_MODEL','B':'STT_B_ENGINE','N':'STT_B_MODEL'}
+       'B':(engine+'# Parakeet\n').encode(),'N':random.Random(10).randbytes(3_400_000),
+       'C':(engine+'# tinyasr\n').encode(),'O':random.Random(11).randbytes(2_300_000)}
+NAMES={'E':'STT_ENGINE','M':'STT_MODEL','B':'STT_B_ENGINE','N':'STT_B_MODEL','C':'STT_C_ENGINE','O':'STT_C_MODEL'}
 KEY=lab.Ed25519PrivateKey.generate()
 MIB=1024
 
 def build(out):
     inc=out/'inc';inc.mkdir(parents=True,exist_ok=True)
     (inc/'lab-key.inc').write_text(','.join(map(str,KEY.public_key().public_bytes_raw())))
-    for name,kinds in (('stt-manifest.inc','EM'),('stt-manifest-b.inc','BN')):
+    for name,kinds in (('stt-manifest.inc','EM'),('stt-manifest-b.inc','BN'),('stt-manifest-c.inc','CO')):
         (inc/name).write_text(''.join(f'#define {NAMES[k]}_SIZE {len(FILES[k])}L\n#define {NAMES[k]}_SHA256 "{sha(FILES[k])}"\n' for k in kinds))
     if ARM:
         import m11_flow
@@ -46,6 +47,7 @@ class Service:
         (r/'net-test').write_text(f'#!/bin/sh\necho "$*" >> net-calls\nexec {sys.executable} {Path("tests/lab_net_fixture.py").resolve()} "$@"\n')
         (r/'net-test').chmod(0o755)
         (r/'expected-model').write_text(sha(FILES['M']));(r/'expected-model-b').write_text(sha(FILES['N']))
+        (r/'expected-model-c').write_text(sha(FILES['O']))
         os.mkfifo(r/'touch-test')
         self.memory(3000)
         self.host,self.device=pty.openpty();tty.setraw(self.device)

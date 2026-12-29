@@ -179,9 +179,9 @@ static void m13_pin(void){
     // A tap only leaves the picture, here beside all keys.
     touch(700,300);run_ms(60);
     check(locked && !m13_boot() && m13_pad()==0 && !digits[0] && stt_state==STT_LOADING);
-    int from=stt_a_percent();
+    int from=stt_small_percent(&stt_a);
     for(int i=0;i<3;i++){touch(key_x(i),key_y(i));run_ms(60);check(m13_pad()==i+1);}
-    check(!strcmp(digits,"123") && stt_state==STT_LOADING && stt_a_percent()>=from);
+    check(!strcmp(digits,"123") && stt_state==STT_LOADING && stt_small_percent(&stt_a)>=from);
     tap(700,2300);                                              // CONTINUE OFFLINE
     check(!locked && home_state()==HOME_OFFLINE && m13_loading()>=0 && !m13_boot());
     shot("offline-while-loading");

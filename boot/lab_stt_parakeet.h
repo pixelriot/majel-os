@@ -72,7 +72,8 @@ static void stt_b_pause(void){
     if(stt_b_load.src>=0)close(stt_b_load.src);
     stt_b_load.src=-1;
     if(stt_a.src>=0)close(stt_a.src);
-    stt_a.src=-1;
+    if(stt_c.src>=0)close(stt_c.src);
+    stt_a.src=stt_c.src=-1;
     if(!stt_b_mounted)return;
     stt_b_mounted=0;
 #ifndef LAB_TEST
@@ -229,19 +230,36 @@ static const char *stt_b_why(void){
     default:return "PARAKEET NOT READY. CHOOSE WHISPER BASE IN SETTINGS.";
     }
 }
-// Change in the settings, or at start with an installed Parakeet. Back to
-// Whisper frees the RAM copy; the
-// installed files stay. Returns 0 if Parakeet is not installed.
+// The same for the engine that is selected.
+static const char *engine_why(void){
+    if(stt_engine==ENGINE_PARAKEET)return stt_b_why();
+    if(stt_engine==ENGINE_TINY)return stt_c_state==STT_LOADING?"TINYASR IS LOADING / WAIT":
+        stt_c_state==STT_DAMAGED?"TINYASR FILES DAMAGED. INSTALL AGAIN OR CHOOSE ANOTHER ENGINE IN SETTINGS.":
+        "TINYASR NOT READY. CHOOSE ANOTHER ENGINE IN SETTINGS.";
+    return stt_state==STT_LOADING?"WHISPER IS LOADING / WAIT":
+        stt_state==STT_DAMAGED?"LOCAL MODEL DAMAGED / INSTALL AGAIN":"NO LOCAL MODEL / INSTALL VIA USB";
+}
+static const char *const engine_names[]={"WHISPER","PARAKEET","TINYASR"};
+static int engine_state_of(int engine){
+    return engine==ENGINE_PARAKEET?stt_b_state:engine==ENGINE_TINY?stt_c_state:stt_state;
+}
+static int engine_usable(int engine){return engine==ENGINE_WHISPER?stt_ready():engine_state_of(engine)==STT_READY;}
+static int engine_state(void){return engine_state_of(stt_engine);}
+static int engine_ready(void){return engine_usable(stt_engine);}
+// Whether a tap in the settings can choose tinyasr.
+static int engine_tiny(void){return stt_c_state==STT_READY || stt_c_state==STT_LOADING;}
+// Change in the settings, or at start. Leaving Parakeet frees its RAM copy;
+// the installed files stay. Returns 0 if the engine is not installed.
 static int engine_select(int engine){
-    if(engine==ENGINE_WHISPER){
-        stt_engine=ENGINE_WHISPER;
-        stt_b_drop(stt_b_installed?STT_INSTALLED:STT_MISSING);
-        return 1;
-    }
-    if(!stt_b_installed)return 0;
-    stt_engine=ENGINE_PARAKEET;
-    if(stt_b_state!=STT_READY)stt_b_begin();
+    if(engine==ENGINE_PARAKEET?!stt_b_installed:engine==ENGINE_TINY && stt_c_state==STT_MISSING)return 0;
+    stt_engine=engine;
+    if(engine!=ENGINE_PARAKEET)stt_b_drop(stt_b_installed?STT_INSTALLED:STT_MISSING);
+    else if(stt_b_state!=STT_READY)stt_b_begin();
     return 1;
 }
-static int engine_state(void){return stt_engine==ENGINE_PARAKEET?stt_b_state:stt_state;}
-static int engine_ready(void){return stt_engine==ENGINE_PARAKEET?stt_b_state==STT_READY:stt_ready();}
+// The next one in the settings: Whisper, Parakeet, tinyasr, Whisper. What is not
+// installed is left out. Without any other engine Whisper stays.
+static int engine_next(void){
+    if(stt_engine==ENGINE_WHISPER && stt_b_installed)return ENGINE_PARAKEET;
+    return stt_engine!=ENGINE_TINY && engine_tiny()?ENGINE_TINY:ENGINE_WHISPER;
+}

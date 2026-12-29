@@ -2,9 +2,9 @@
 // lab_stt.h so that tests/stt_sandbox.c can run exactly this code as root in
 // an ARM64 container. Needs STT_RAM, STT_UID and STT_THREADS.
 //
-// M11: two fixed boxes, one per verified engine, each with its own directory
+// M11: fixed boxes, one per verified engine, each with its own directory
 // and address space. Whisper keeps 768 MiB, only Parakeet gets 1536 MiB (its
-// memory-mapped model counts in full). Nothing else differs, and neither USB
+// memory-mapped model counts in full), tinyasr 256 MiB. Nothing else differs, and neither USB
 // nor the model can choose a path, program or limit.
 //
 // The child gets the WAV pipe as stdin, the result pipe as stdout, /dev/null
@@ -48,18 +48,22 @@ static int stt_seccomp(void){
 #ifndef STT_RAM_B
 #define STT_RAM_B STT_RAM "-b"
 #endif
-static const struct stt_box { const char *root,*engine,*model; long as_mib; } stt_boxes[2]={
+#ifndef STT_RAM_C
+#define STT_RAM_C STT_RAM "-c"
+#endif
+static const struct stt_box { const char *root,*engine,*model; long as_mib; } stt_boxes[3]={
     {STT_RAM,STT_RAM "/engine",STT_RAM "/model",768},
     {STT_RAM_B,STT_RAM_B "/engine",STT_RAM_B "/model",1536},
+    {STT_RAM_C,STT_RAM_C "/engine",STT_RAM_C "/model",256},
 };
 // M12: threads of the Parakeet worker. 4 is the reference and the default. A
 // signed USB command may choose 2, 4 or 6, kept by lab_settings.h.
-// Whisper always gets STT_THREADS.
+// The other two always get STT_THREADS.
 static int stt_b_threads=STT_THREADS;
 static int stt_threads_ok(int n){return n==2 || n==4 || n==6;}
 static int stt_threads_for(int which){return which==1 && stt_threads_ok(stt_b_threads)?stt_b_threads:STT_THREADS;}
 static pid_t stt_exec_box(int which,int *in_fd,int *out_fd){
-    if(which!=0 && which!=1)return -1;
+    if(which<0 || which>2)return -1;
     const struct stt_box *box=&stt_boxes[which];
     int in[2],out[2];
     if(pipe(in))return -1;

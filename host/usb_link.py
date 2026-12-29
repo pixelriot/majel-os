@@ -42,6 +42,21 @@ def transmit(fd,data):
         if select.select([], [fd], [], .1)[1]:
             data=data[os.write(fd,data):]
 
+class Port:
+    """The line as host/live.py wants it, also offered by host/live_windows.py."""
+    def __init__(self,fd):self.fd=fd
+
+    def read(self,timeout,size=65536):
+        """What is there, b'' after the time."""
+        if not select.select([self.fd],[],[],timeout)[0]:return b''
+        chunk=os.read(self.fd,size)
+        if not chunk:raise RuntimeError('USB getrennt.')
+        return chunk
+
+    def write(self,data):transmit(self.fd,data)
+
+    def close(self):os.close(self.fd)
+
 def session(fd,deadline,keyboard,dev=False,computer=None,log=None):
     try:
         return run_session(fd,deadline,keyboard,dev,computer,log)

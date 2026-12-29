@@ -15,7 +15,7 @@ from speech_synth import RATE,say,room,speaker,stereo
 
 ROOT=Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
-ALL=['settings','auto','race-gear','race-stop','active','screen','logbook','tests','errors','spoken','parakeet']
+ALL=['settings','auto','race-gear','race-stop','active','screen','logbook','tests','errors','spoken','parakeet','tinyasr','mirror']
 
 def speech():
     rng=np.random.default_rng(7)
@@ -40,13 +40,15 @@ def prepare(root,data):
     for d in (root/'tp-phone',root/'tp-phone/stt'):d.mkdir(mode=0o700)
     marker=root/'tp-phone/lab-id';marker.write_text('TPLAB01 '+'0'*32);marker.chmod(0o600)
     for name,data in FILES.items():
+        if name.endswith('-c'):continue              # only for its own scenario
         p=root/'tp-phone/stt'/name
         p.write_bytes(data);p.chmod(0o600)
-    for suffix in ('','-b'):(root/('expected-model'+suffix)).write_text(hashlib.sha256(FILES['model'+suffix]).hexdigest())
+    for suffix in ('','-b','-c'):(root/('expected-model'+suffix)).write_text(hashlib.sha256(FILES['model'+suffix]).hexdigest())
 
 engine=f'#!{sys.executable} -I\n'+Path('tests/stt_fixture.py').read_text()
 FILES={'engine':engine.encode(),'model':random.Random(9).randbytes(300_000),
-       'engine-b':(engine+'# Parakeet\n').encode(),'model-b':random.Random(11).randbytes(3_000_000)}
+       'engine-b':(engine+'# Parakeet\n').encode(),'model-b':random.Random(11).randbytes(3_000_000),
+       'engine-c':(engine+'# tinyasr\n').encode(),'model-c':random.Random(12).randbytes(200_000)}
 
 def compile_arm(target,options,sources):
     """Test build of the service against the pinned ARM64 libraries."""
@@ -61,7 +63,7 @@ def compile_arm(target,options,sources):
 def build(out,options=()):
     inc=out/'inc';inc.mkdir(parents=True,exist_ok=True)
     (inc/'lab-key.inc').write_text(','.join(['0']*32))
-    for name,prefix,suffix in (('stt-manifest.inc','STT',''),('stt-manifest-b.inc','STT_B','-b')):
+    for name,prefix,suffix in (('stt-manifest.inc','STT',''),('stt-manifest-b.inc','STT_B','-b'),('stt-manifest-c.inc','STT_C','-c')):
         (inc/name).write_text(''.join(
             f'#define {prefix}_{part.upper()}_SIZE {len(FILES[part+suffix])}L\n'
             f'#define {prefix}_{part.upper()}_SHA256 "{hashlib.sha256(FILES[part+suffix]).hexdigest()}"\n' for part in ('engine','model')))
@@ -75,6 +77,9 @@ def main(every=ALL,out=ROOT/'build/m11/flow',options=(),title='M11 flow from tou
     def one(name):
         with tempfile.TemporaryDirectory(prefix='m11-',suffix='-'+name) as work:
             root=Path(work);prepare(root,data)
+            if name=='tinyasr':
+                for f in ('engine-c','model-c'):
+                    p=root/'tp-phone/stt'/f;p.write_bytes(FILES[f]);p.chmod(0o600)
             t=time.monotonic()
             r=sp.run(['qemu-aarch64-static','-L',str(ROOT/'build/wpa'),str(out/'flow'),name],cwd=root,
                      stdout=sp.PIPE,stderr=sp.PIPE,text=True,timeout=400)

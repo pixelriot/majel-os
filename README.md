@@ -12,7 +12,7 @@ Named after Majel Barrett-Roddenberry, the voice of the ship's computer in Star 
 
 - The phone boots a Linux kernel with its own initramfs. There is no Android underneath while it runs.
 - One service written in C reads touch and microphone and draws straight to the framebuffer (`boot/`).
-- Speech becomes text on the phone (Whisper or Parakeet) or, if you choose so, at OpenAI.
+- Speech becomes text on the phone (Whisper, Parakeet or tinyasr) or, if you choose so, at OpenAI.
 - For "make me a stopwatch", a model writes a short Lua program. It is tried out unseen first, then runs in a separate, restricted process.
 - "Make the numbers green, and bigger" replaces the program while its state, such as the running time, is kept.
 
@@ -35,7 +35,7 @@ There is no PIN. Anyone holding the phone can read the stored Wi-Fi password, th
 | `tools/` | Probes for the hardware, preparation of libraries, the drawing of the ship |
 | `third_party/` | quirc, QR code recognition |
 
-`lab.py` talks to the running phone. Phone backups, the signing key, build output and device reports stay on the development computer, see `.gitignore`.
+`lab.py` talks to the running phone, `lab.py live` shows its display in a window on the computer (needs mpv). For Windows 10/11, `host/build-live-windows.py` puts together a folder that needs no installation. Phone backups, the signing key, build output and device reports stay on the development computer, see `.gitignore`.
 
 ## Building
 

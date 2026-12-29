@@ -6,6 +6,7 @@ static int taps;
 #include "lab_home_states.h"
 #include "lab_power.h"
 #include "lab_boot.h"
+#include "mirror.h"
 static int boot_view;                   // see lab_boot()
 #ifdef LAB_AUDIO_MOCK
 #undef sys
@@ -23,7 +24,12 @@ static int dimmed;
 // not open the microphone again, see lab_wake_step().
 static int screen_off,panel_off;       // panel_off: the driver did switch it off
 static int pan_shown;         // the driver took the last picture, see lab_logbook()
-static void pan(void){pan_shown=!screen_off && sys(29,fb-1,0x4606,var)>=0;}
+// The live picture on the computer: who reads along, and the mark in the header.
+static struct mirror *mirror;
+static int live_on;
+void lab_mirror(struct mirror *m){mirror=m;}
+static void pan_rows(int from,int to){pan_shown=!screen_off && sys(29,fb-1,0x4606,var)>=0;mirror_end(mirror,from,to);}
+static void pan(void){pan_rows(0,2560);}
 enum { ANSWER_MAX=400 };
 static char answer_text[ANSWER_MAX+1];
 static int log_asks;           // 2.30: the answer is the entry DELETE would delete
@@ -48,9 +54,10 @@ static long start_first=-1,start_ready=-1;
 static int speech_local,speech_model,capture_local;
 // M11: selected local engine, whether Parakeet is installed, load progress in
 // percent, the wanted INPUT and the running one-shot, all set by the service.
-static int engine,engine_b,engine_broken,engine_percent,auto_on,run_view;
-// installed: 0 no Parakeet, 1 complete, 2 files there but unusable.
-void lab_engine(int selected,int installed,int percent){engine=selected;engine_b=installed==1;engine_broken=installed==2;engine_percent=percent;}
+static int engine,engine_b,engine_broken,engine_c,engine_percent,auto_on,run_view;
+// installed: 0 no Parakeet, 1 complete, 2 files there but unusable. 4 more
+// with tinyasr.
+void lab_engine(int selected,int installed,int percent){engine=selected;engine_b=(installed&3)==1;engine_broken=(installed&3)==2;engine_c=installed>>2&1;engine_percent=percent;}
 // M10c: INTELLIGENCE OFF (0) or OPENAI (1), set by the service.
 static int intelligence;
 void lab_intelligence(int value){intelligence=value;}
@@ -320,19 +327,25 @@ void lab_scan_found(void){
 }
 // The picture as it is on the display, plain RGB. The service draws and copies on the
 // same thread, so it is never half drawn. 64 bytes at a time: this memory is uncached.
-void lab_shot(unsigned *to){
+void lab_shot_rows(unsigned *to,int first,int last){
 #ifdef __aarch64__
-    const unsigned char *from=mem;
+    const unsigned char *from=mem+(usize)first*1440*4;
     unsigned *at=to;
-    for(int n=1440*2560*4;n>0;n-=64)
+    for(int n=(last-first)*1440*4;n>0;n-=64)
         __asm__ volatile("ldnp q0, q1, [%0]\n\tldnp q2, q3, [%0, #32]\n\t"
                          "stp q0, q1, [%1], #32\n\tstp q2, q3, [%1], #32\n\tadd %0, %0, #64"
                          :"+r"(from),"+r"(at)::"v0","v1","v2","v3","memory");
 #else
-    for(int i=0;i<1440*2560;i++)to[i]=((unsigned*)mem)[i];
+    for(int i=0;i<1440*(last-first);i++)to[i]=((unsigned*)mem)[1440*first+i];
 #endif
+}
+// As the display has it. Colours of a picture that was read this way:
+unsigned lab_shot_color(unsigned value){return physical_rgb(value);}
+void lab_shot(unsigned *to){
+    lab_shot_rows(to,0,2560);
     for(int i=0;i<1440*2560;i++)to[i]=physical_rgb(to[i]);
 }
+void lab_live(int on){live_on=on;scan_drawn=0;lab_render();}
 void lab_scan_hint(const char *value){
     int i=0;
     while(value[i] && i<32){scan_hint[i]=value[i];i++;}
@@ -460,12 +473,12 @@ int lab_input(void){
         }
         if((lab_speak_busy() || home==HOME_TRANSCRIBING || home==HOME_ASKING) && now>=phase_frame){
             phase_frame=now+100;
-            shell_footer(0);pan();
+            shell_footer(0);pan_rows(AUDIO_Y,2560);
         }
         // The arcs of the Wi-Fi symbol while connecting.
         if(home==HOME_JOINING && now>=symbol_frame && !boot_view && !power_closing){
             symbol_frame=now+300;
-            wifi_symbol();pan();
+            wifi_symbol();pan_rows(0,TOP_RAIL);
         }
     }
     if(taps && !dimmed && answer_text[0]){
@@ -522,7 +535,7 @@ void lab_network_status(int status){
 void lab_render(void){
     if(screen_off)return;
     if(power_closing || boot_view){
-        scan_drawn=0;
+        scan_drawn=0;mirror_begin(mirror);
         if(power_closing)power_closing_page();
         else boot_draw();
         pan();
@@ -532,13 +545,16 @@ void lab_render(void){
     sample();
     if(shell_enabled && home!=HOME_NONE && pad_count<0){
         if(prefs==PAGE_SCAN && scan_drawn)return;
+        mirror_begin(mirror);
         shell_draw();
         scan_drawn=prefs==PAGE_SCAN;
         pan();
         return;
     }
+    mirror_begin(mirror);
     render(0,1,0);
     draw_home();
+    if(live_on)text(620,30,6,amber(),"LIVE");
     if(answer_text[0]){
         rect(0,300,1440,1840,black);
         text(120,375,14,ink,transcript?"TRANSCRIPT":"COMPUTER");

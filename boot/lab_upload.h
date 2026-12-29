@@ -373,7 +373,7 @@ static void turn_fix(void){turn_local=speech_local;turn_engine=stt_engine;}
 // M09: the same clip to the local worker. WAV only, no key, no clock, no Wi-Fi.
 static void start_local(void){
     int parakeet=turn_engine==ENGINE_PARAKEET;
-    int ready=parakeet?stt_b_state==STT_READY:stt_ready();
+    int ready=engine_usable(turn_engine);
     int n=lab_take_clip(upload,320044);
     if(!n)return;
     OPENSSL_cleanse(speak_text,sizeof speak_text);
@@ -398,7 +398,7 @@ static void start_local(void){
     upload_fd=stt_spawn(turn_engine);
     if(upload_fd<0){clear_upload();lab_answer("LOCAL ENGINE BLOCKED");turn_end(1);return;}
     if(stt_run.ended>=0)stt_run.start_ms=now()-stt_run.ended;
-    stt_run.engine=turn_engine;stt_run.threads=stt_threads_for(parakeet);
+    stt_run.engine=turn_engine;stt_run.threads=stt_threads_for(turn_engine);
     stt_sensors(&stt_run.bat0,&stt_run.temp0);
     local_job=transcribing=reusing=asking=1;user_cancel=0;
     voice_ask=lab_voice_cloud()==2;

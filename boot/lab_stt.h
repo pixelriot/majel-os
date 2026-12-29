@@ -30,26 +30,40 @@
 #define STT_B_MODEL_SIZE 1
 #define STT_B_MODEL_SHA256 STT_MODEL_SHA256
 #endif
+#if __has_include("stt-manifest-c.inc")
+#include "stt-manifest-c.inc"
+#else
+#define STT_C_ENGINE_SIZE 1
+#define STT_C_ENGINE_SHA256 STT_ENGINE_SHA256
+#define STT_C_MODEL_SIZE 1
+#define STT_C_MODEL_SHA256 STT_MODEL_SHA256
+#endif
 #define STT_RAM "run-stt"
 #define STT_RAM_B "run-stt-b"
+#define STT_RAM_C "run-stt-c"
 #else
 #include "../stt/manifest.h"
 #include "../stt/manifest_parakeet.h"
+#include "../stt/manifest_tinyasr.h"
 #define STT_RAM "/run/stt"
 #define STT_RAM_B "/run/stt-b"
+#define STT_RAM_C "/run/stt-c"
 #include <stddef.h>
 #include <sys/syscall.h>
 #endif
 #include <sys/resource.h>
 enum { STT_UID=65533, STT_THREADS=4, STT_LIMIT_MS=30000, STT_CHUNK=1048576 };
-static const struct stt_file { char kind; const char *name; long size; const char *sha; } stt_files[4]={
+static const struct stt_file { char kind; const char *name; long size; const char *sha; } stt_files[6]={
     {'E',"engine",STT_ENGINE_SIZE,STT_ENGINE_SHA256},
     {'M',"model",STT_MODEL_SIZE,STT_MODEL_SHA256},
     // M11: Parakeet, see lab_stt_parakeet.h.
     {'B',"engine-b",STT_B_ENGINE_SIZE,STT_B_ENGINE_SHA256},
     {'N',"model-b",STT_B_MODEL_SIZE,STT_B_MODEL_SHA256},
+    // tinyasr: small, loaded at start like the first engine.
+    {'C',"engine-c",STT_C_ENGINE_SIZE,STT_C_ENGINE_SHA256},
+    {'O',"model-c",STT_C_MODEL_SIZE,STT_C_MODEL_SHA256},
 };
-static int stt_state,stt_ram[2];
+static int stt_state,stt_ram[2],stt_c_state,stt_c_ram[2];
 // Measurements of one local run. No text, no audio. -1: not measured.
 // M12: stt_run belongs to the run in progress. It becomes stt_stat as a whole
 // when its worker has ended, so a status never mixes two runs and a refused
@@ -151,9 +165,14 @@ static int stt_dir(int root,int create){
     errno=error;
     return dir;
 }
-// M13: loader of the first engine, see stt_load_step() below. stt_b_pause()
-// closes its source as well.
-static struct { int src,dst,which,damaged; long pos,total; EVP_MD_CTX *md; } stt_a={.src=-1,.dst=-1};
+// M13: loader of a small engine, see stt_load_step() below: Whisper Base and
+// tinyasr. first is its place in stt_files. stt_b_pause() closes the sources
+// as well.
+static struct stt_small {
+    const int first; const char *const dir; int *const state,*const ram;
+    int src,dst,which,damaged; long pos,total; EVP_MD_CTX *md;
+} stt_a={0,STT_RAM,&stt_state,stt_ram,.src=-1,.dst=-1},
+  stt_c={4,STT_RAM_C,&stt_c_state,stt_c_ram,.src=-1,.dst=-1};
 static const char *stt_name(int state){
     static const char *const names[STT_STATES]={"MISSING","READY","DAMAGED","STORAGE","LOADING","MEMORY","INSTALLED","TIMEOUT"};
     return names[state];
@@ -165,95 +184,100 @@ static const char *stt_state_name(void){return stt_name(stt_state);}
 // other valid one (pinned hash) and is kept; only missing ones are loaded.
 // M13: in short steps of the main loop, as for Parakeet, so that the PIN
 // keypad, touch, recovery and USB work from the first picture on.
-static void stt_a_end(int ok){
-    const struct stt_file *f=&stt_files[stt_a.which];
+static void stt_small_end(struct stt_small *l,int ok){
+    const struct stt_file *f=&stt_files[l->first+l->which];
+    const char *name=stt_b_names[l->which];             // in RAM, the same for every engine
     char tmp[16];
     unsigned char digest[32];
     unsigned len=0;
-    snprintf(tmp,sizeof tmp,".%s-new",f->name);
-    int ram=open(STT_RAM,O_DIRECTORY|O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
-    if(ok)ok=ram>=0 && stt_a.pos==f->size && EVP_DigestFinal_ex(stt_a.md,digest,&len)==1 && len==32 &&
-        stt_hash_ok(digest,f->sha) && !fchmod(stt_a.dst,stt_a.which?0444:0555);
-    if(stt_a.src>=0)close(stt_a.src);
-    if(stt_a.dst>=0 && close(stt_a.dst))ok=0;
-    EVP_MD_CTX_free(stt_a.md);
-    stt_a.src=stt_a.dst=-1;stt_a.md=NULL;stt_a.pos=0;
-    if(ok && !renameat(ram,tmp,ram,f->name))stt_ram[stt_a.which]=1;
-    else{if(ram>=0)unlinkat(ram,tmp,0);stt_a.damaged=1;}
+    snprintf(tmp,sizeof tmp,".%s-new",name);
+    int ram=open(l->dir,O_DIRECTORY|O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if(ok)ok=ram>=0 && l->pos==f->size && EVP_DigestFinal_ex(l->md,digest,&len)==1 && len==32 &&
+        stt_hash_ok(digest,f->sha) && !fchmod(l->dst,l->which?0444:0555);
+    if(l->src>=0)close(l->src);
+    if(l->dst>=0 && close(l->dst))ok=0;
+    EVP_MD_CTX_free(l->md);
+    l->src=l->dst=-1;l->md=NULL;l->pos=0;
+    if(ok && !renameat(ram,tmp,ram,name))l->ram[l->which]=1;
+    else{if(ram>=0)unlinkat(ram,tmp,0);l->damaged=1;}
     if(ram>=0)close(ram);
-    stt_a.which++;
+    l->which++;
 }
-static void stt_load_begin(void){
+static void stt_load_begin(struct stt_small *l){
     struct stat st;
-    if(stt_a.src>=0)close(stt_a.src);
-    if(stt_a.dst>=0)close(stt_a.dst);
-    EVP_MD_CTX_free(stt_a.md);
-    memset(&stt_a,0,sizeof stt_a);
-    stt_a.src=stt_a.dst=-1;
-    stt_state=STT_STORAGE;
-    if(stt_ready()){stt_state=STT_READY;return;}
-    if((mkdir(STT_RAM,0711) && errno!=EEXIST) || lstat(STT_RAM,&st) || !S_ISDIR(st.st_mode) ||
+    if(l->src>=0)close(l->src);
+    if(l->dst>=0)close(l->dst);
+    EVP_MD_CTX_free(l->md);
+    l->src=l->dst=-1;l->md=NULL;
+    l->which=l->damaged=0;l->pos=l->total=0;
+    *l->state=STT_STORAGE;
+    if(l->ram[0] && l->ram[1]){*l->state=STT_READY;return;}
+    if((mkdir(l->dir,0711) && errno!=EEXIST) || lstat(l->dir,&st) || !S_ISDIR(st.st_mode) ||
        st.st_uid!=geteuid() || (st.st_mode&07777)!=0711)return;
-    stt_state=STT_LOADING;
+    *l->state=STT_LOADING;
 }
 // least: bytes to copy in total before the time limit of a step counts.
-static void stt_load_step(long least){
+static void stt_load_step(struct stt_small *l,long least){
     static unsigned char block[STT_B_BLOCK];
-    if(stt_state!=STT_LOADING)return;
+    if(*l->state!=STT_LOADING)return;
     long until=now()+STT_B_STEP_MS;
     size_t cap=sizeof block;
 #ifdef LAB_TEST
-    // 'slow-whisper' keeps the copy running long enough to interrupt it.
-    if(!access("slow-whisper",F_OK)){cap=1024;until=least=0;}
+    // 'slow-whisper' and 'slow-tinyasr' keep the copy running long enough to interrupt it.
+    if(!access(l==&stt_a?"slow-whisper":"slow-tinyasr",F_OK)){cap=1024;until=least=0;}
 #endif
     do{
-        while(stt_a.which<2 && stt_ram[stt_a.which])stt_a.which++;
-        if(stt_a.which==2){
+        while(l->which<2 && l->ram[l->which])l->which++;
+        if(l->which==2){
             stt_b_pause();
-            stt_state=stt_ready()?STT_READY:stt_a.damaged?STT_DAMAGED:STT_MISSING;
+            *l->state=l->ram[0] && l->ram[1]?STT_READY:l->damaged?STT_DAMAGED:STT_MISSING;
             return;
         }
-        const struct stt_file *f=&stt_files[stt_a.which];
-        if(stt_a.src<0){
-            if(!stt_b_mount()){stt_state=STT_STORAGE;return;}
-            stt_a.src=stt_open(stt_a.which);
-            if(stt_a.src<0 && !stt_a.pos){stt_a.which++;continue;}
-            if(stt_a.src<0 || !stt_plain(stt_a.src,f->size) || lseek(stt_a.src,stt_a.pos,SEEK_SET)<0){stt_a_end(0);continue;}
+        const struct stt_file *f=&stt_files[l->first+l->which];
+        if(l->src<0){
+            if(!stt_b_mount()){*l->state=STT_STORAGE;return;}
+            l->src=stt_open(l->first+l->which);
+            if(l->src<0 && !l->pos){l->which++;continue;}
+            if(l->src<0 || !stt_plain(l->src,f->size) || lseek(l->src,l->pos,SEEK_SET)<0){stt_small_end(l,0);continue;}
         }
-        if(stt_a.dst<0){
+        if(l->dst<0){
             char tmp[16];
-            snprintf(tmp,sizeof tmp,".%s-new",f->name);
-            int ram=open(STT_RAM,O_DIRECTORY|O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+            snprintf(tmp,sizeof tmp,".%s-new",stt_b_names[l->which]);
+            int ram=open(l->dir,O_DIRECTORY|O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
             if(ram>=0){
                 unlinkat(ram,tmp,0);
-                stt_a.dst=openat(ram,tmp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+                l->dst=openat(ram,tmp,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
                 close(ram);
             }
-            stt_a.md=EVP_MD_CTX_new();
-            if(stt_a.dst<0 || !stt_a.md || EVP_DigestInit_ex(stt_a.md,EVP_sha256(),NULL)!=1){stt_a_end(0);continue;}
+            l->md=EVP_MD_CTX_new();
+            if(l->dst<0 || !l->md || EVP_DigestInit_ex(l->md,EVP_sha256(),NULL)!=1){stt_small_end(l,0);continue;}
         }
-        ssize_t n=read(stt_a.src,block,cap);
+        ssize_t n=read(l->src,block,cap);
         if(n<0 && errno==EINTR)continue;
-        int ok=n>0 && EVP_DigestUpdate(stt_a.md,block,n)==1;
+        int ok=n>0 && EVP_DigestUpdate(l->md,block,n)==1;
         for(ssize_t w=0;ok && w<n;){
-            ssize_t m=write(stt_a.dst,block+w,n-w);
+            ssize_t m=write(l->dst,block+w,n-w);
             if(m<0 && errno==EINTR)continue;
             if(m<=0)ok=0;
             else w+=m;
         }
-        if(!ok){stt_a_end(!n);continue;}
-        stt_a.pos+=n;stt_a.total+=n;
-        if(stt_a.pos>=f->size)stt_a_end(1);
-    }while(now()<until || stt_a.total<least);
+        if(!ok){stt_small_end(l,!n);continue;}
+        l->pos+=n;l->total+=n;
+        if(l->pos>=f->size)stt_small_end(l,1);
+    }while(now()<until || l->total<least);
 }
-static int stt_a_percent(void){
-    return stt_state==STT_READY?100:stt_state!=STT_LOADING?0:
-        (int)(stt_a.total*100/(stt_files[0].size+stt_files[1].size));
+static int stt_small_percent(const struct stt_small *l){
+    return *l->state==STT_READY?100:*l->state!=STT_LOADING?0:
+        (int)(l->total*100/(stt_files[l->first].size+stt_files[l->first+1].size));
+}
+// Progress of the selected engine.
+static int engine_loaded(void){
+    return stt_engine==ENGINE_PARAKEET?stt_b_percent():stt_small_percent(stt_engine==ENGINE_TINY?&stt_c:&stt_a);
 }
 // All at once, for a signed USB command and after an upload.
-static void stt_load(void){
-    stt_load_begin();
-    while(stt_state==STT_LOADING)stt_load_step(0);
+static void stt_load(struct stt_small *l){
+    stt_load_begin(l);
+    while(*l->state==STT_LOADING)stt_load_step(l,0);
 }
 #include "lab_stt_spawn.h"
 // Start the worker of one engine. The larger limit comes only with a RAM copy
@@ -261,9 +285,9 @@ static void stt_load(void){
 // stdout becomes netfd.
 static int stt_spawn(int engine){
     int in,out;
-    if(engine==ENGINE_PARAKEET?stt_b_state!=STT_READY:!stt_ready())return -1;
+    if(!engine_usable(engine))return -1;
     stt_b_pause();
-    pid_t pid=stt_exec_box(engine==ENGINE_PARAKEET,&in,&out);
+    pid_t pid=stt_exec_box(engine,&in,&out);
     if(pid<0)return -1;
     worker=pid;netfd=out;
     return in;
@@ -289,7 +313,8 @@ static int stt_up_final(unsigned char digest[32]){
     EVP_MD_CTX_free(stt_up.md);stt_up.md=NULL;
     return ok;
 }
-// Signed USB chunk: kind ('E' engine, 'M' model, 'B' and 'N' for Parakeet), offset (4 bytes, big
+// Signed USB chunk: kind ('E' engine, 'M' model, 'B' and 'N' for
+// Parakeet, 'C' and 'O' for tinyasr), offset (4 bytes, big
 // endian), data. Offset 0 starts a fresh staging file. Each further chunk
 // must continue at the current staging length. The final chunk is checked
 // against the pinned SHA-256; only then the staging file replaces the
@@ -301,7 +326,7 @@ static void stt_upload_job(const unsigned char *data,size_t size){
     long have=0;
     if(size<5){reply("LAB ERROR\n");return;}
     if(worker || transcribing){reply("LAB BUSY\n");return;}
-    int which=data[0]=='E'?0:data[0]=='M'?1:data[0]=='B'?2:data[0]=='N'?3:-1;
+    int which=data[0]=='E'?0:data[0]=='M'?1:data[0]=='B'?2:data[0]=='N'?3:data[0]=='C'?4:data[0]=='O'?5:-1;
     long offset=(long)data[1]<<24|data[2]<<16|data[3]<<8|data[4];
     size-=5;data+=5;
     if(which<0 || size>STT_CHUNK || offset+(long)size>stt_files[which].size){reply("LAB STT ERROR RANGE 0\n");return;}
@@ -359,14 +384,15 @@ done:
     else mounted=0;
 #endif
     if(stored && !error){
-        if(which<2)stt_load();
+        if(which<2)stt_load(&stt_a);
+        else if(which>=4)stt_load(&stt_c);
         else{
             // Nothing is loaded unless Parakeet is selected and was unusable.
             if(stt_b_state!=STT_READY && stt_b_state!=STT_LOADING)stt_b_state=STT_MISSING;
             stt_b_scan();
             if(stt_engine==ENGINE_PARAKEET && stt_b_state==STT_INSTALLED)stt_b_begin();
         }
-        snprintf(result,sizeof result,"LAB STT STORED %c %s\n",f->kind,which<2?stt_state_name():stt_name(stt_b_state));
+        snprintf(result,sizeof result,"LAB STT STORED %c %s\n",f->kind,stt_name(which<2?stt_state:which<4?stt_b_state:stt_c_state));
     }else if(error)snprintf(result,sizeof result,"LAB STT ERROR %s %ld\n",error,have);
     else snprintf(result,sizeof result,"LAB STT PART %ld\n",have);
     reply(result);
@@ -385,7 +411,8 @@ static void stt_status_job(const unsigned char *data,size_t size){
     if(size>1 || (size==1 && data[0]!='L')){reply("LAB ERROR\n");return;}
     if(size==1){
         if(worker || transcribing){reply("LAB BUSY\n");return;}
-        stt_load();
+        stt_load(&stt_a);
+        stt_load(&stt_c);
     }
     int bat,temp;
     stt_sensors(&bat,&temp);
@@ -394,14 +421,14 @@ static void stt_status_job(const unsigned char *data,size_t size){
         "infer_ms=%ld worker_ms=%ld rss_kb=%ld bat=%d/%d/%d temp=%d/%d/%d "
         "engine=%s last=%s parakeet=%s copy=%d%% copy_ms=%ld avail_mib=%ld run_avail_mib=%ld "
         "threads=%d threads_set=%d clip_ms=%ld trim_ms=%ld pause_ms=%ld start_ms=%ld text_ms=%ld show_ms=%ld "
-        "lead=%d/%d/%d/%d/%d\n",
+        "lead=%d/%d/%d/%d/%d tinyasr=%s\n",
         stt_state_name(),stt_runs,stt_fails,stt_stat.code,stt_stat.latency,stt_stat.load,
         stt_stat.infer,stt_stat.worker_ms,stt_stat.rss_kb,stt_stat.bat0,stt_stat.bat1,bat,
-        stt_stat.temp0,stt_stat.temp1,temp,stt_engine?"PARAKEET":"WHISPER",
-        !stt_runs?"NONE":stt_stat.engine?"PARAKEET":"WHISPER",stt_name(stt_b_state),stt_b_percent(),
+        stt_stat.temp0,stt_stat.temp1,temp,engine_names[stt_engine],
+        !stt_runs?"NONE":engine_names[stt_stat.engine],stt_name(stt_b_state),stt_b_percent(),
         stt_b_copy_ms,stt_mem_available(),stt_stat.mem_mib,
         stt_runs?stt_stat.threads:-1,stt_b_threads,stt_stat.clip_ms,stt_stat.trim_ms,stt_stat.pause_ms,
         stt_stat.start_ms,stt_stat.text_ms,stt_stat.show_ms,
-        stt_stat.lead[0],stt_stat.lead[1],stt_stat.lead[2],stt_stat.lead[3],stt_stat.lead[4]);
+        stt_stat.lead[0],stt_stat.lead[1],stt_stat.lead[2],stt_stat.lead[3],stt_stat.lead[4],stt_name(stt_c_state));
     reply(n>0 && n<(int)sizeof result?result:"LAB ERROR\n");
 }

@@ -42,7 +42,7 @@
 #define APP_ROOT "/app"
 #endif
 #ifndef APP_UID
-#define APP_UID 65531                    // and 65532. 65533 is speech, 65534 the old runner
+#define APP_UID 65531                    // and 65532. 65533 is speech, 65534 the old runner, 65530 the live picture
 #endif
 #ifndef APP_ARCH
 #define APP_ARCH 0xc00000b7u             // AArch64, little endian

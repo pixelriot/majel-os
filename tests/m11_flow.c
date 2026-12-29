@@ -60,8 +60,49 @@ static void fail(const char *what,int line){
     exit(1);
 }
 #define check(ok) do{if(!(ok))fail(#ok,__LINE__);}while(0)
+// Scenario mirror: the rows named to the live picture hold every change of the
+// display, and no picture is left unfinished between two passes.
+static struct mirror mirror_seen;
+static unsigned mirror_last,mirror_parts,mirror_full,mirror_apps,*mirror_copy;
+static void mirror_check(int line){
+    const unsigned *frame=m11_frame();
+    unsigned seq=mirror_seen.seq;
+    static int quiet;
+    if(seq==mirror_last && ++quiet<40)return;         // the unchanged display only now and then
+    quiet=0;
+    if(seq&1)fail("picture begun but not finished",line);
+    int from=2560,to=0;
+    if(seq-mirror_last>2*(MIRROR_ROWS-2))from=0,to=2560;
+    else for(unsigned s=mirror_last+2;s!=seq+2;s+=2){
+        int a=mirror_seen.rows[s/2%MIRROR_ROWS].from,b=mirror_seen.rows[s/2%MIRROR_ROWS].to,k=mirror_seen.rows[s/2%MIRROR_ROWS].scale;
+        // Handed over beside the display: the last one has to be what it shows.
+        if(k && s==seq){
+            mirror_apps++;
+            for(int y=mirror_seen.app_y;y<mirror_seen.app_y+MIRROR_APP_H*k;y++)for(int x=0;x<MIRROR_APP_W*k;x++)
+                if(frame[y*1440+mirror_seen.app_x+x]!=mirror_seen.app[(y-mirror_seen.app_y)/k][x/k])fail("program's picture for the live picture is another",line);
+        }
+        if(a<from)from=a;
+        if(b>to)to=b;
+    }
+    if(seq!=mirror_last){if(to-from<2560)mirror_parts++;else mirror_full++;}
+    if(from>to)from=to=2560;
+    if(memcmp(frame,mirror_copy,from*5760L) || memcmp(frame+to*1440L,mirror_copy+to*1440L,(2560-to)*5760L))
+        fail("the display changed outside the rows named to the live picture",line);
+    memcpy(mirror_copy+from*1440L,frame+from*1440L,(to-from)*5760L);
+    mirror_last=seq;
+}
+static void mirror_start(void){
+    if(mirror_copy)return;
+    lab_mirror(&mirror_seen);mirror_copy=malloc(1440*2560*4);lab_render();
+    memcpy(mirror_copy,m11_frame(),1440*2560*4);mirror_last=mirror_seen.seq;
+}
+static void mirror_said(void){if(mirror_copy)printf("Live picture: %u whole, %u parts, %u of programs\n",mirror_full,mirror_parts,mirror_apps);}
 // Holds in every single pass of every scenario.
 static void invariants(int line){
+    // MIRROR=1 checks the live picture beside any scenario.
+    static int asked;
+    if(!asked && !boot_on){asked=1;if(getenv("MIRROR"))mirror_start();}
+    if(mirror_copy)mirror_check(line);
     if(m11_bad_opens)fail("microphone opened on a settings page or before its view",line);
     if(m11_page() && m11_mic())fail("microphone open on a settings page",line);
     if(screen_off && m11_mic())fail("microphone open behind a dark display",line);
@@ -702,7 +743,37 @@ static void sc_logbook(void){
 #else
 #define M12_SCENARIOS
 #endif
+// Three engines: the row names each and what the next tap chooses.
+static void speech_shot(const char *name){tap(700,m11_row(ROW_SPEECH));check(page==PAGE_SPEECH);run_ms(100);shot(name);tap(300,400);check(page==PAGE_MAIN);}
+static void sc_tiny(void){
+    begin();
+    gear();row(ROW_INTELLIGENCE);
+    check(stt_engine==ENGINE_WHISPER && stt_c_state==STT_READY);speech_shot("tiny-whisper");
+    row(ROW_ENGINE);until(stt_b_state==STT_READY,20000);run_ms(100);speech_shot("tiny-parakeet");
+    row(ROW_ENGINE);check(stt_engine==ENGINE_TINY && stt_b_state==STT_INSTALLED && set_engine==1+ENGINE_TINY);
+    run_ms(100);speech_shot("tiny-selected");
+    row(ROW_INTELLIGENCE);int l=locals_(),n=nets();
+    row(ROW_TESTS);tap(700,m11_row(0));check(run==RUN_TEXT && m11_mic());
+    say(SAY_PLAIN);until(transcribing,10000);until(!worker,60000);m11_hush();run_ms(500);
+    check(locals_()==l+1 && nets()==n && stt_stat.engine==ENGINE_TINY && stt_stat.lead[0]>=0 && strstr(m11_answer(),"GR"));
+    footer();gear();row(ROW_ENGINE);check(stt_engine==ENGINE_WHISPER);
+    puts("tinyasr: chosen after Parakeet, one local turn, then Whisper again PASS");
+}
+static void sc_mirror(void){
+    begin();
+    mirror_start();
+    lab_live(1);run_ms(1500);shot("live");
+    gear();row(ROW_INTELLIGENCE);gear();
+    footer();turn(SAY_PLAIN);run_ms(1500);
+    gear();row(ROW_INTELLIGENCE);gear();run_ms(500);home();
+    key();run_ms(300);check(screen_off);key();run_ms(500);
+    check(mirror_parts>20 && mirror_full>20);
+    printf("Live picture: %u whole pictures and %u parts, every change named PASS\n",mirror_full,mirror_parts);
+    lab_mirror(NULL);free(mirror_copy);mirror_copy=NULL;
+}
 static const struct { const char *name; void (*run)(void); } scenarios[]={
+    {"mirror",sc_mirror},
+    {"tinyasr",sc_tiny},
     M12_SCENARIOS
     {"settings",sc_settings},{"auto",sc_auto},{"race-gear",sc_race_gear},{"race-stop",sc_race_stop},{"active",sc_active},{"screen",sc_screen},{"logbook",sc_logbook},
     {"tests",sc_tests},{"errors",sc_errors},{"spoken",sc_spoken},{"parakeet",sc_parakeet},
@@ -711,7 +782,7 @@ static void *script(void *arg){
     (void)arg;
     while(sem_wait(&to_script)){}
     for(unsigned i=0;i<sizeof scenarios/sizeof *scenarios;i++)if(!strcmp(scenarios[i].name,scenario)){
-        scenarios[i].run();
+        scenarios[i].run();mirror_said();
         check(m11_opens==m11_closes+m11_mic());
         fflush(stdout);
         if(worker)kill(-worker,SIGKILL);

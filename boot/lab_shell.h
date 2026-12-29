@@ -59,6 +59,8 @@ static void shell_header(void){
     wifi_symbol();
     text(461,91,11,ink,"MAJEL");
     text(857,91,11,amber(),"OS");
+    // The display is shown on a computer right now.
+    if(live_on)text(268,107,6,amber(),"LIVE");
     if(bat>=0 && bat<=100){
         rect(1084,99,104,58,ink);rect(1188,114,9,28,ink);
         rect(1092,107,88,42,black);
@@ -141,31 +143,34 @@ static const char *pref_value(int i){
     switch(i){
     case PREF_TRANSCRIPTION:return speech_local?"LOCAL":"OPENAI";
     case PREF_INTELLIGENCE:return intelligence?"OPENAI":"OFF";
-    case PREF_ENGINE:return engine==ENGINE_PARAKEET?"PARAKEET V3":"WHISPER BASE";
+    case PREF_ENGINE:return engine==ENGINE_PARAKEET?"PARAKEET V3":engine==ENGINE_TINY?"TINYASR":"WHISPER BASE";
     case PREF_INPUT:return auto_on?"AUTO":"ACTIVE";
     case PREF_REPLIES:return intelligence && wake_replies?"SPOKEN":"TEXT";
     default:return lab_wake_trained()?"RETRAIN":"TEACH";
     }
 }
-// The local engine in use, or why it is not usable yet.
+// The local engine in use, or why it is not usable yet, and what a tap chooses:
+// Whisper, Parakeet, tinyasr, Whisper, without those that are not installed.
+#define ENGINE_NOTE(why) (engine==ENGINE_PARAKEET && engine_c?why " / TAP FOR TINYASR":why " / TAP FOR WHISPER")
 static const char *engine_note(void){
     static char loading[]="LOADING 000 % / TAP TO CANCEL";
-    if(engine==ENGINE_PARAKEET)switch(speech_model){
-    case STT_READY:return "LOADED / TAP FOR WHISPER";
+    if(engine!=ENGINE_WHISPER)switch(speech_model){
+    case STT_READY:return ENGINE_NOTE("LOADED");
     case STT_LOADING:
         percent_text(loading+8,engine_percent);
         return loading;
-    case STT_MEMORY:return "LOW MEMORY / TAP FOR WHISPER";
-    case STT_DAMAGED:return "DAMAGED / TAP FOR WHISPER";
-    case STT_TIMEOUT:return "TOO SLOW / TAP FOR WHISPER";
-    case STT_MISSING:return "MISSING / TAP FOR WHISPER";
-    default:return "NOT LOADED / TAP FOR WHISPER";
+    case STT_MEMORY:return ENGINE_NOTE("LOW MEMORY");
+    case STT_DAMAGED:return ENGINE_NOTE("DAMAGED");
+    case STT_TIMEOUT:return ENGINE_NOTE("TOO SLOW");
+    case STT_MISSING:return ENGINE_NOTE("MISSING");
+    default:return ENGINE_NOTE("NOT LOADED");
     }
     if(speech_model==STT_LOADING){
         static char whisper[]="LOADING 000 % / ON DEVICE";
         percent_text(whisper+8,engine_percent);
         return whisper;
     }
+    if(!engine_b && engine_c)return speech_model==STT_READY?"LOCAL / TAP FOR TINYASR":"NO WHISPER / TAP FOR TINYASR";
     if(!engine_b)return speech_model==STT_READY?(engine_broken?"LOCAL / PARAKEET INCOMPLETE":"LOCAL / PARAKEET MISSING"):
         speech_model==STT_DAMAGED?"DAMAGED / INSTALL VIA USB":engine_broken?"PARAKEET INCOMPLETE":"NO LOCAL MODEL";
     return speech_model==STT_READY?"LOCAL / TAP FOR PARAKEET":"NO WHISPER / TAP FOR PARAKEET";
@@ -204,7 +209,7 @@ static int pref_allowed(int i){
     if(shell_busy())return 0;
     switch(i){
     case PREF_TRANSCRIPTION:case PREF_INTELLIGENCE:case PREF_TESTS:case PREF_WAKE:return 1;
-    case PREF_ENGINE:return engine==ENGINE_PARAKEET || engine_b;
+    case PREF_ENGINE:return engine!=ENGINE_WHISPER || engine_b || engine_c;
     case PREF_REPLIES:return intelligence;
     case PREF_WIFI:return 1;
     default:return 0;

@@ -275,8 +275,8 @@ int lab_wake_step(void){
     if(status==CAP_FAIL){wake_fail("MIC ERROR / LISTENING OFF");return 0;}
     if(now<wake_redraw || voice_phase!=VOICE_IDLE || (!shell_enabled && (view_on || answer_text[0])) || pad_count>=0)return 0;
     wake_redraw=now+VOICE_FRAME_MS;
-    if(shell_enabled)shell_footer(1);else draw_wake_meter(1);
-    pan();
+    if(shell_enabled){shell_footer(1);pan_rows(2176,2560);}
+    else{draw_wake_meter(1);pan();}
     return 0;
 }
 static void draw_wake(void){

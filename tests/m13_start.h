@@ -177,14 +177,14 @@ static void pin(const char *code){
 }
 static void s_pin(void){
     run_ms(50);splash();check(locked && stt_state==STT_LOADING);
-    int from=stt_a_percent();
+    int from=stt_small_percent(&stt_a);
     pin("9999");
     check(locked && attempts==1 && !digits[0] && stt_state==STT_LOADING && !connecting);
     pin("0123");check(locked && attempts==1);           // the waiting time holds
     run_ms(3000);
     put("net-test","#!/bin/sh\necho \"${2:-ask}\" >> net-calls\necho WIFI ONLINE\nexec sleep 60\n");chmod("net-test",0755);
     pin("0123");
-    check(!locked && !attempts && stt_a_percent()>=from);
+    check(!locked && !attempts && stt_small_percent(&stt_a)>=from);
     until(resident,5000);
     put("slow-whisper",NULL);
     until(stt_b_state==STT_READY && stt_state==STT_READY,20000);run_ms(300);

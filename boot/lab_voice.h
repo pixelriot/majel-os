@@ -64,7 +64,7 @@ static void voice_finish(int status){
     if(voice_result==VOICE_SPEECH || voice_result==VOICE_LIMIT){
         if(cloud_capture){
             int start=0,length=frames;
-            if(capture_local && engine==ENGINE_PARAKEET)length=voice_trim(e,frames,&start);
+            if(capture_local && engine!=ENGINE_WHISPER)length=voice_trim(e,frames,&start);
             clip_bytes=wav16(clip,sizeof clip,samples+2*start,length);
             handoff.trimmed=(frames-length)/(RATE/1000);
             handoff.cut=voice_result==VOICE_LIMIT;
@@ -107,7 +107,7 @@ void lab_voice_step(void){
     if(now<voice_redraw)return;
     voice_redraw=now+VOICE_FRAME_MS;
     struct endpoint *e=&cap.detector;
-    if(shell_enabled){shell_footer(1);e->peak=0;pan();return;}
+    if(shell_enabled){shell_footer(1);e->peak=0;pan_rows(2176,2560);return;}
     rect(120,1100,1200,80,black);
     text(120,1100,10,ink,e->speaking?"LISTENING ...":"SPEAK NOW");
     draw_mic_meter(MIC_Y,e,voice_levels,1);
