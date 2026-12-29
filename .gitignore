@@ -1,0 +1,22 @@
+# Private: keys, phone backups, recordings, device reports, internal documents. Never publish.
+/private/
+/backups/
+*.key
+*.pem
+.env*
+.claude/
+/AGENTS.md
+/CLAUDE.md
+/qa/
+
+# Careful: build/*.img are the verified images for the way back. Do not delete.
+/build/
+
+# Downloaded or generated
+/pmaports/
+/design/warpcore/out/
+__pycache__/
+*.pyc
+*.o
+*.core
+*.orig

@@ -1,0 +1,5 @@
+b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181  build/stt/parakeet/parakeet-tdt-0.6b-v3-Q4_K_M.gguf
+2e10066a32341e9b6fd41214654eb30a083052a199c813655aa4e6f0bc4a06c6  build/stt/parakeet/majel-parakeet
+a488f31b2363b144d3dee4c12d2cd9cb8f232ab53de54f639b15180d8d8bb374  stt/worker.c
+d1f02a06f84c0ea32c5f04d3809bfef680e72f8cf4c625da6391ffd6abb506a0  build/stt/majel-stt
+7344660ae5012664bf28f49b7050f791d9c2919c77fdcfce433fdf0d6e1c7865  tests/stt_sentences_m09b.json

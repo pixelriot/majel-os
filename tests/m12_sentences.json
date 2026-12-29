@@ -1,0 +1,19 @@
+{
+ "note": "M12, fixed before the first measurement. short: commands with at most eight words. long: 10 to 25 words. negations are counted separately.",
+ "short": {
+  "akku":     ["Zeig mir den Akku."],
+  "ram":      ["Zeig mir bitte den RAM.", "Zeig mir bitte den Ram."],
+  "start":    ["Starte die Stoppuhr."],
+  "pause":    ["Stoppuhr anhalten."],
+  "nicht":    ["Setze die Stoppuhr nicht zurück."],
+  "kein":     ["Zeig mir keine Batterie."],
+  "nurakku":  ["Nur den Akku, nicht den Prozessor."],
+  "dom":      ["Wie hoch ist der Kölner Dom?"]
+ },
+ "long": {
+  "termin":   ["Bitte erinnere mich morgen früh um acht Uhr an den Termin beim Zahnarzt in Freiburg.", "Bitte erinnere mich morgen früh um 8 Uhr an den Termin beim Zahnarzt in Freiburg."],
+  "groesser": ["Mach die Stoppuhr größer, aber lass den Akku darunter stehen und ändere die Farbe nicht."],
+  "himmel":   ["Erklär mir bitte in einem kurzen Satz, warum der Himmel am Tag blau und am Abend rot aussieht."],
+  "ohne":     ["Zeig mir den Akku und den Speicher ohne die Stoppuhr und starte heute nichts mehr."]
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "fixed": "2026-12-21, before the first M09b measurement. Do not edit after measuring; add a new set instead.",
+ "notes": [
+  "say: text for the Piper synthesis. Phonetic spelling only where Piper misreads a word (M09: RAM is read letter by letter).",
+  "ref: accepted display transcripts. The lowest word error over all variants counts. Variants cover only number and unit spellings, decided in advance. \"-3\" counts as \"MINUS 3\".",
+  "command: expected result of the unchanged MAJEL parser (boot/lab_command.h) as 'VIEW <metrics> <color>' or 'TEXT'. current: view on screen before the command (0 none, 1 CPU, 2 RAM, 4 battery, 7 all). A pure colour command keeps the view: metrics 0. Colors: 0 green, 1 orange, 2 red, 3 blue, 4 yellow, -1 keep.",
+  "set m09: the six sentences of M09 (tests/stt_speech.py), unchanged. set new: sixteen sentences not used before."
+ ],
+ "sentences": {
+  "koeln":     {"set":"m09","kind":"free","say":"Grüße aus Köln.","ref":["GRÜSSE AUS KÖLN"],"command":"TEXT","current":0},
+  "ram":       {"set":"m09","kind":"command","say":"Zeig mir den Ramm.","ref":["ZEIG MIR DEN RAM"],"command":"VIEW 2 -1","current":0},
+  "orange":    {"set":"m09","kind":"command","say":"Jetzt in Orange.","ref":["JETZT IN ORANGE"],"command":"VIEW 0 1","current":2},
+  "cpu":       {"set":"m09","kind":"command","say":"Zeig mir die CPU und den Akku.","ref":["ZEIG MIR DIE CPU UND DEN AKKU"],"command":"VIEW 5 -1","current":0},
+  "dictation": {"set":"m09","kind":"free","say":"Heute ist das Wetter schön, und die Straße ist nass.","ref":["HEUTE IST DAS WETTER SCHÖN UND DIE STRASSE IST NASS"],"command":"TEXT","current":0},
+  "question":  {"set":"m09","kind":"free","say":"Wie spät ist es in Tokio?","ref":["WIE SPÄT IST ES IN TOKIO","WIE SPÄT IST ES IN TOKYO"],"command":"TEXT","current":0},
+
+  "c_prozessor": {"set":"new","kind":"command","say":"Prozessor in Rot.","ref":["PROZESSOR IN ROT"],"command":"VIEW 1 2","current":0},
+  "c_akku":      {"set":"new","kind":"command","say":"Zeig mir den Akku.","ref":["ZEIG MIR DEN AKKU"],"command":"VIEW 4 -1","current":0},
+  "c_speicher":  {"set":"new","kind":"command","say":"Arbeitsspeicher bitte in Blau.","ref":["ARBEITSSPEICHER BITTE IN BLAU"],"command":"VIEW 2 3","current":0},
+  "c_gruen":     {"set":"new","kind":"command","say":"Mach es grün.","ref":["MACH ES GRÜN"],"command":"VIEW 0 0","current":2},
+  "c_alles":     {"set":"new","kind":"command","say":"Zeig mir alles.","ref":["ZEIG MIR ALLES"],"command":"VIEW 7 -1","current":0},
+  "c_ohne":      {"set":"new","kind":"command","say":"Ohne den Akku.","ref":["OHNE DEN AKKU"],"command":"VIEW 1 -1","current":5},
+  "c_auch":      {"set":"new","kind":"command","say":"Auch den Prozessor.","ref":["AUCH DEN PROZESSOR"],"command":"VIEW 3 -1","current":2},
+  "c_gelb":      {"set":"new","kind":"command","say":"Computer, Übersicht in Gelb.","ref":["COMPUTER ÜBERSICHT IN GELB"],"command":"VIEW 7 4","current":0},
+
+  "f_zug":       {"set":"new","kind":"free","say":"Der Zug nach Düsseldorf fährt um 14 Uhr 30 von Gleis 7.","ref":["DER ZUG NACH DÜSSELDORF FÄHRT UM 14 UHR 30 VON GLEIS 7","DER ZUG NACH DÜSSELDORF FÄHRT UM 14 30 UHR VON GLEIS 7","DER ZUG NACH DÜSSELDORF FÄHRT UM VIERZEHN UHR DREISSIG VON GLEIS SIEBEN"],"command":"TEXT","current":0},
+  "f_freiburg":  {"set":"new","kind":"free","say":"Meine Schwester wohnt seit 2019 in Freiburg im Breisgau.","ref":["MEINE SCHWESTER WOHNT SEIT 2019 IN FREIBURG IM BREISGAU","MEINE SCHWESTER WOHNT SEIT ZWEITAUSENDNEUNZEHN IN FREIBURG IM BREISGAU"],"command":"TEXT","current":0},
+  "f_zahnarzt":  {"set":"new","kind":"free","say":"Bitte erinnere mich morgen früh an den Zahnarzttermin.","ref":["BITTE ERINNERE MICH MORGEN FRÜH AN DEN ZAHNARZTTERMIN"],"command":"TEXT","current":0},
+  "f_muenchen":  {"set":"new","kind":"free","say":"In München und Würzburg regnet es heute stärker als gestern.","ref":["IN MÜNCHEN UND WÜRZBURG REGNET ES HEUTE STÄRKER ALS GESTERN"],"command":"TEXT","current":0},
+  "f_grad":      {"set":"new","kind":"free","say":"Die Temperatur liegt bei minus drei Grad.","ref":["DIE TEMPERATUR LIEGT BEI MINUS DREI GRAD","DIE TEMPERATUR LIEGT BEI MINUS 3 GRAD"],"command":"TEXT","current":0},
+  "f_speicher":  {"set":"new","kind":"free","say":"Wie viel Speicher ist noch frei?","ref":["WIE VIEL SPEICHER IST NOCH FREI","WIEVIEL SPEICHER IST NOCH FREI"],"command":"TEXT","current":0},
+  "f_licht":     {"set":"new","kind":"free","say":"Schalte das Licht im Wohnzimmer aus.","ref":["SCHALTE DAS LICHT IM WOHNZIMMER AUS"],"command":"TEXT","current":0},
+  "f_einkauf":   {"set":"new","kind":"free","say":"Ich habe 250 Gramm Mehl und zwei Eier gekauft.","ref":["ICH HABE 250 GRAMM MEHL UND ZWEI EIER GEKAUFT","ICH HABE 250 G MEHL UND 2 EIER GEKAUFT","ICH HABE 250 GRAMM MEHL UND 2 EIER GEKAUFT","ICH HABE ZWEIHUNDERTFÜNFZIG GRAMM MEHL UND ZWEI EIER GEKAUFT"],"command":"TEXT","current":0}
+ }
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAJEL OS · Shell</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10171d;color:#eef6fa;font:16px/1.5 monospace;display:flex;align-items:center;justify-content:center;min-height:100svh;gap:7vw;padding:24px}
+canvas{width:min(48vw,48svh);height:auto;outline:6px solid #29363e;cursor:pointer;image-rendering:pixelated}
+main{width:min(348px,40vw)}
+h1{font-size:clamp(28px,4vw,48px);margin:4px 0 16px;letter-spacing:-.05em}
+small{color:#ffaf63;letter-spacing:.15em}
+button{color:inherit;background:#18232b;border:1px solid #35454f;text-align:left;padding:13px;width:100%;margin:4px 0;font:inherit;cursor:pointer}
+button:hover,button:focus-visible{border-color:#6bf3d0;color:#6bf3d0}
+p{color:#a7bac5} b{color:#6bf3d0}
+@media(max-width:680px){body{flex-direction:column;gap:32px}canvas{width:min(86vw,46svh)}main{width:90vw}}
+</style>
+<canvas aria-label="Interaktives Galaxy" width="1440" height="2560"></canvas>
+<main><small>MAJEL OS / 2.39</small>
+<h1>Shell Simulator</h1>
+<p>Tippe auf das Mikrofon oder starte eine Szene. <b>MAJEL OS</b> im Display bringt dich jederzeit zurück. Die Stoppuhr läuft dabei weiter.</p>
+<button data-id="6">01　Computer, starte eine Stoppuhr</button>
+<button data-id="7">02　Zeig mir darunter den Akku</button>
+<button data-id="8">03　Mach die Uhr größer, lass den Akku weg</button>
+<button data-id="9">04　Zeig mir die Stoppuhr wieder</button>
+<button data-id="4">05　Computer, zeig mir den RAM</button>
+<button data-id="10">05b　Langsame Transkription mit Sekunden</button>
+<button data-id="5">06　Gesprochene Antwort</button>
+<button data-id="2">07　Keine Sprache erkannt</button>
+<button data-id="3">08　WLAN umschalten</button>
+<p>Esc · Home<br>Leertaste · Audio<br>S · Einstellungen</p>
+<p>Die Oberfläche läuft lokal. Mikrofon, Netzwerk, Modell und Sprachausgabe sind simuliert. Die Szenen nutzen feste Funktionsaufrufe und dieselbe Zustandsmaschine wie das Galaxy.</p></main>
+<script>
+const sim=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob('@WASM@'),c=>c.charCodeAt(0)))).exports;
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+sim.setup();
+let last=performance.now(),timer;
+function draw(){
+ clearTimeout(timer);
+ const now=performance.now(),pos=sim.tick(Math.round(now-last));
+ last=now;
+ ctx.putImageData(new ImageData(new Uint8ClampedArray(sim.memory.buffer,pos,1440*2560*4),1440,2560),0,0);
+ timer=setTimeout(draw,[0,2,10,11].includes(sim.stage_id())?450:80);
+}
+function tap(x,y){draw();sim.tap(x,y);draw()}
+canvas.onclick=e=>{const r=canvas.getBoundingClientRect();tap((e.clientX-r.left)*1440/r.width,(e.clientY-r.top)*2560/r.height)};
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{sim.demo(+b.dataset.id);draw()});
+window.onkeydown=e=>{
+ if(e.repeat)return;
+ if(e.key==='Escape')tap(720,120);
+ if(e.key==='s')tap(1260,120);
+ if(e.key===' '){e.preventDefault();tap(720,2300)}
+};
+draw();
+</script></html>
